@@ -515,12 +515,24 @@ struct ApuSeqTests {
         }
     }
 
+    @Test func mafftAlignmentPreservesCaseAndSymbols() async throws {
+        let rows = [
+            AlignmentRow(name: "seq1", sequence: "mEf*K?Lp*"),
+            AlignmentRow(name: "seq2", sequence: "MEfK?lP*")
+        ]
+
+        let aligned = try await MAFFTAligner.alignAuto(rows: rows)
+        let sequences = aligned.map { $0.sequence.filter { $0 != "-" } }
+
+        #expect(sequences == rows.map(\.sequence))
+    }
+
     @Test func aminoAcidGuidedAlignmentPreservesStopCodons() async throws {
         let rawText = """
         >seq1
-        ATGTAAATG
+        ATGTAAATGTGA
         >seq2
-        ATGTAGATG
+        ATGTAGATGTAA
         """
 
         let aligned = try await AminoAcidGuidedNucleotideAligner.align(
@@ -529,8 +541,10 @@ struct ApuSeqTests {
             codonTable: .standard
         )
 
-        #expect(aligned.contains("ATGTAAATG"))
-        #expect(aligned.contains("ATGTAGATG"))
+        let rows = try AlignmentParser.parse(aligned).rows
+        let sequences = rows.map { $0.sequence.filter { $0 != "-" } }
+
+        #expect(sequences == ["ATGTAAATGTGA", "ATGTAGATGTAA"])
     }
 
     @Test func textDecodingReadsUTF8UTF16AndShiftJIS() throws {

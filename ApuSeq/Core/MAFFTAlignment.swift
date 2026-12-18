@@ -131,7 +131,7 @@ enum MAFFTAligner {
         let errorPipe = Pipe()
 
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [executableURL.path, "--quiet", "--auto", inputURL.path]
+        process.arguments = [executableURL.path, "--quiet", "--auto", "--anysymbol", inputURL.path]
         process.currentDirectoryURL = executableURL.deletingLastPathComponent()
         process.standardOutput = outputPipe
         process.standardError = errorPipe

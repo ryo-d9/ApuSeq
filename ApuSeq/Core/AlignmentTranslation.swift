@@ -229,7 +229,7 @@ enum AminoAcidGuidedNucleotideAligner {
             throw AminoAcidGuidedNucleotideAlignmentError.emptyTranslation(sequenceName: row.name)
         }
         let aminoAcidRows = zip(rows, translations).map { row, translation in
-            AlignmentRow(id: row.id, name: row.name, sequence: mafftCompatibleAminoAcidSequence(translation.aminoAcids))
+            AlignmentRow(id: row.id, name: row.name, sequence: translation.aminoAcids)
         }
         let alignedAminoAcidRows = try await MAFFTAligner.alignAuto(rows: aminoAcidRows)
         guard alignedAminoAcidRows.count == translations.count else {
@@ -272,7 +272,4 @@ enum AminoAcidGuidedNucleotideAligner {
         return output
     }
 
-    nonisolated private static func mafftCompatibleAminoAcidSequence(_ sequence: String) -> String {
-        sequence.replacingOccurrences(of: "*", with: "X")
-    }
 }
