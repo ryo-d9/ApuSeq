@@ -215,7 +215,7 @@ struct ApuSeqTests {
         let fasta = AlignmentSelectionExporter.selectedFASTAString(
             text: text,
             rowNames: ["Alpha", "Beta"],
-            alignmentLength: 4,
+            textRows: AlignmentTextRows(lengths: [4, 4]),
             selectedRanges: [
                 NSRange(location: 1, length: 2),
                 NSRange(location: 6, length: 2)
@@ -230,7 +230,7 @@ struct ApuSeqTests {
         let fasta = AlignmentSelectionExporter.selectedFASTAString(
             text: text,
             rowNames: ["Alpha", "Beta"],
-            alignmentLength: 4,
+            textRows: AlignmentTextRows(lengths: [4, 4]),
             selectedRanges: [
                 NSRange(location: 3, length: 4)
             ]
@@ -240,9 +240,20 @@ struct ApuSeqTests {
         #expect(AlignmentSelectionExporter.selectedFASTAString(
             text: text,
             rowNames: ["Alpha", "Beta"],
-            alignmentLength: 4,
+            textRows: AlignmentTextRows(lengths: [4, 4]),
             selectedRanges: [NSRange(location: 0, length: 0)]
         ) == nil)
+    }
+
+    @Test func exportsSelectedFASTAUsingCurrentVariableLengthRowIndex() {
+        let fasta = AlignmentSelectionExporter.selectedFASTAString(
+            text: "aC*\n\nTGcA\n",
+            rowNames: ["Short", "Empty", "Long"],
+            textRows: AlignmentTextRows(lengths: [3, 0, 4]),
+            selectedRanges: [NSRange(location: 1, length: 7), NSRange(location: 6, length: 3)]
+        )
+
+        #expect(fasta == ">Short [2-3]\nC*\n>Long [1-4]\nTGcA\n")
     }
 
     @Test func parsesPlainTextRemovingWhitespaceWithinSequenceLines() throws {
@@ -781,6 +792,39 @@ struct ApuSeqTests {
         #expect(result.alignment.rows.map(\.sequence) == ["ACGT", "AAGT", "AC-T"])
         #expect(result.alignment.rows.map(\.id) == alignment.rows.map(\.id))
         #expect(result.changedColumns == 1..<2)
+    }
+
+    @Test func incrementalTextEditUpdatesSequenceKindInBothDirections() throws {
+        let nucleotide = try AlignmentParser.parse(">First\naRy?\n>Second\nTG.-\n")
+        #expect(nucleotide.sequenceKind == .nucleotide)
+        let index = AlignmentTextRows(lengths: [4, 4])
+
+        let protein = try #require(AlignmentTextEditor.apply(
+            changedRows: [AlignmentTextRowChange(rowIndex: 1, sequence: "TG*-")],
+            editedRanges: [NSRange(location: 7, length: 1)],
+            alignmentLength: 4,
+            to: nucleotide,
+            textRows: index
+        )).alignment
+        #expect(protein.sequenceKind == .aminoAcid)
+
+        let unchangedProtein = try #require(AlignmentTextEditor.apply(
+            changedRows: [AlignmentTextRowChange(rowIndex: 0, sequence: "cRy?")],
+            editedRanges: [NSRange(location: 0, length: 1)],
+            alignmentLength: 4,
+            to: protein,
+            textRows: index
+        )).alignment
+        #expect(unchangedProtein.sequenceKind == .aminoAcid)
+
+        let restoredNucleotide = try #require(AlignmentTextEditor.apply(
+            changedRows: [AlignmentTextRowChange(rowIndex: 1, sequence: "TG.-")],
+            editedRanges: [NSRange(location: 7, length: 1)],
+            alignmentLength: 4,
+            to: unchangedProtein,
+            textRows: index
+        )).alignment
+        #expect(restoredNucleotide.sequenceKind == .nucleotide)
     }
 
     @Test func incrementalTextEditPreservesUnchangedRowsWhenAlignmentGrows() throws {

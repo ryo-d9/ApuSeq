@@ -136,11 +136,21 @@ enum AlignmentTextEditor {
             newLength: alignmentLength,
             extendsToEnd: extendsToEnd
         )
+        let sequenceKind: SequenceKind
+        switch alignment.sequenceKind {
+        case .nucleotide:
+            sequenceKind = changedRows.allSatisfy {
+                AlignmentParser.isNucleotideSequence(rows[$0.rowIndex].sequence)
+            } ? .nucleotide : .aminoAcid
+        case .aminoAcid:
+            sequenceKind = AlignmentParser.inferSequenceKind(from: rows)
+        }
+
         let editedAlignment = AlignmentData(
             format: alignment.format,
             rows: rows,
             length: alignmentLength,
-            sequenceKind: AlignmentParser.inferSequenceKind(from: rows)
+            sequenceKind: sequenceKind
         )
         return AlignmentTextEditResult(alignment: editedAlignment, changedColumns: changedColumns)
     }
@@ -446,18 +456,21 @@ enum AlignmentParser {
         )
     }
 
-    nonisolated static func inferSequenceKind(from rows: [AlignmentRow]) -> SequenceKind {
-        let nucleotideSet = Set("ACGTUNRYSWKMBDHV")
-        for row in rows {
-            for scalar in row.sequence.unicodeScalars {
-                let residue = Character(String(scalar)).uppercased().first ?? Character(String(scalar))
-                if residue == "-" || residue == "." || residue == "?" { continue }
-                if !nucleotideSet.contains(residue) {
-                    return .aminoAcid
-                }
-            }
+    // Parsed and editable sequences use printable ASCII.
+    nonisolated private static let nucleotideBytes: [Bool] = {
+        var allowed = Array(repeating: false, count: 256)
+        for byte in "ACGTUNRYSWKMBDHVacgtunryswkmbdhv-.?".utf8 {
+            allowed[Int(byte)] = true
         }
-        return .nucleotide
+        return allowed
+    }()
+
+    nonisolated static func isNucleotideSequence(_ sequence: String) -> Bool {
+        sequence.utf8.allSatisfy { nucleotideBytes[Int($0)] }
+    }
+
+    nonisolated static func inferSequenceKind(from rows: [AlignmentRow]) -> SequenceKind {
+        rows.allSatisfy { isNucleotideSequence($0.sequence) } ? .nucleotide : .aminoAcid
     }
 }
 
@@ -565,15 +578,13 @@ enum AlignmentSelectionExporter {
     nonisolated static func selectedFASTAString(
         text: String,
         rowNames: [String],
-        alignmentLength: Int,
+        textRows: AlignmentTextRows,
         selectedRanges: [NSRange]
     ) -> String? {
-        guard alignmentLength > 0 else { return nil }
         let text = text as NSString
         let textLength = text.length
-        guard textLength > 0 else { return nil }
+        guard textLength > 0, textLength == textRows.textLength else { return nil }
 
-        let textRows = AlignmentTextRows(text: text as String)
         var selectedColumnsByRow: [Int: Set<Int>] = [:]
         for range in selectedRanges {
             textRows.forEachIntersection(in: range) { row, columns in

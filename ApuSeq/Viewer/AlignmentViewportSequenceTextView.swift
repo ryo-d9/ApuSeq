@@ -544,7 +544,7 @@ final class AlignmentViewportSequenceTextView: NSTextView {
         guard let fasta = AlignmentSelectionExporter.selectedFASTAString(
             text: string,
             rowNames: rows.map(\.name),
-            alignmentLength: alignmentLength,
+            textRows: textRows,
             selectedRanges: selectedRanges.map(\.rangeValue)
         ), !fasta.isEmpty else {
             NSSound.beep()
