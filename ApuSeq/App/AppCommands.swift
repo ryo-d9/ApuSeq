@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 struct SequenceTransformContext {
-    let rawText: String
-    let sequenceKind: SequenceKind
+    let canTransform: Bool
+    let currentAlignment: @MainActor () -> AlignmentData
 }
 
 struct AlignmentEditActions {
@@ -555,21 +555,20 @@ struct AlignmentCommands: Commands {
     }
 
     private var canReverseComplement: Bool {
-        guard let context else { return false }
-        return context.sequenceKind == .nucleotide && !context.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        context?.canTransform == true
     }
 
     private var canTranslate: Bool {
-        guard let context else { return false }
-        return context.sequenceKind == .nucleotide && !context.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        context?.canTransform == true
     }
 
     private func runReverseComplement() {
-        guard let context else { return }
+        guard let alignment = context?.currentAlignment(),
+              alignment.sequenceKind == .nucleotide, !alignment.rows.isEmpty else { return }
         Task {
             do {
                 let reverseComplemented = try AlignmentReverseComplementer.reverseComplementFASTA(
-                    rawText: context.rawText
+                    alignment: alignment
                 )
                 await MainActor.run {
                     newDocument {
@@ -583,12 +582,13 @@ struct AlignmentCommands: Commands {
     }
 
     private func runTranslation(frameOffset: Int) {
-        guard let context else { return }
+        guard let alignment = context?.currentAlignment(),
+              alignment.sequenceKind == .nucleotide, !alignment.rows.isEmpty else { return }
         let codonTable = TranslationCodonTable(rawValue: translationCodonTable) ?? .standard
         Task {
             do {
                 let translated = try AlignmentTranslator.translateFASTA(
-                    rawText: context.rawText,
+                    alignment: alignment,
                     frameOffset: frameOffset,
                     codonTable: codonTable
                 )

@@ -16,32 +16,49 @@ final class ApuSeqDocument: ReferenceFileDocument, @unchecked Sendable {
     enum Snapshot: Sendable {
         case rawText(String)
         case alignment(AlignmentData)
+
+        var isEmpty: Bool {
+            switch self {
+            case .rawText(let text): text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            case .alignment(let alignment): alignment.rows.isEmpty
+            }
+        }
+
+        var characterCount: Int {
+            switch self {
+            case .rawText(let text): text.count
+            case .alignment(let alignment): AlignmentSerializer.characterCount(of: alignment)
+            }
+        }
     }
 
     // ReferenceFileDocument still requires ObservableObject; Observation drives SwiftUI reads.
     @ObservationIgnored
     let objectWillChange = ObservableObjectPublisher()
 
-    private struct Storage {
-        var rawText: String
-        var pendingAlignment: AlignmentData?
-    }
-
     private let lock = NSLock()
-    private var storage: Storage
+    @ObservationIgnored private var storage: Snapshot
+    private(set) var restorationVersion = 0
 
-    var rawText: String {
-        get { withLockedStorage { $0.rawText } }
-        set {
-            updateStorage {
-                $0.rawText = newValue
-                $0.pendingAlignment = nil
-            }
-        }
+    var content: Snapshot {
+        access(keyPath: \.content)
+        return lock.withLock { storage }
     }
 
     init(rawText: String = "") {
-        storage = Storage(rawText: rawText, pendingAlignment: nil)
+        storage = .rawText(rawText)
+    }
+
+    func replaceContent(with snapshot: Snapshot) {
+        objectWillChange.send()
+        withMutation(keyPath: \.content) {
+            lock.withLock { storage = snapshot }
+        }
+    }
+
+    func restoreContent(_ snapshot: Snapshot) {
+        replaceContent(with: snapshot)
+        restorationVersion += 1
     }
 
     // Keep runtime type handling aligned with Info.plist declarations.
@@ -64,21 +81,11 @@ final class ApuSeqDocument: ReferenceFileDocument, @unchecked Sendable {
         }
 
         let decoded = TextDecoding.decode(data) ?? String(decoding: data, as: UTF8.self)
-        storage = Storage(rawText: decoded, pendingAlignment: nil)
+        storage = .rawText(decoded)
     }
 
     func snapshot(contentType: UTType) throws -> Snapshot {
-        let snapshotSource = withLockedStorage { storage in
-            (storage.rawText, storage.pendingAlignment)
-        }
-        if let pendingAlignment = snapshotSource.1 {
-            return .alignment(pendingAlignment)
-        }
-        return .rawText(snapshotSource.0)
-    }
-
-    func stageForSerialization(_ alignment: AlignmentData) {
-        updateStorage { $0.pendingAlignment = alignment }
+        lock.withLock { storage }
     }
 
     func fileWrapper(snapshot: Snapshot, configuration: WriteConfiguration) throws -> FileWrapper {
@@ -94,19 +101,6 @@ final class ApuSeqDocument: ReferenceFileDocument, @unchecked Sendable {
         }
         let data = Data(text.utf8)
         return .init(regularFileWithContents: data)
-    }
-
-    private func withLockedStorage<T>(_ body: (Storage) -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return body(storage)
-    }
-
-    private func updateStorage(_ body: (inout Storage) -> Void) {
-        objectWillChange.send()
-        lock.lock()
-        body(&storage)
-        lock.unlock()
     }
 }
 

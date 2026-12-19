@@ -471,6 +471,31 @@ enum AlignmentSerializer {
         }
     }
 
+    nonisolated static func characterCount(of alignment: AlignmentData) -> Int {
+        let rows = alignment.rows
+        let residueCount = rows.reduce(0) { $0 + $1.sequence.count }
+        switch alignment.format {
+        case .fasta:
+            return residueCount + rows.reduce(0) { $0 + (">" + $1.name).count + 2 }
+        case .plainText:
+            return residueCount + rows.count
+        case .clustal:
+            guard !rows.isEmpty else { return "CLUSTAL\n".count }
+            let names = rows.map { sanitizedCLUSTALName($0.name) }
+            let nameWidth = clustalNameWidth(names)
+            let nameCount = names.reduce(0) { count, name in
+                count + name.padding(toLength: nameWidth, withPad: " ", startingAt: 0).count
+            }
+            let length = rows.map { $0.sequence.count }.max() ?? 0
+            let blockCount = (max(length, 1) - 1) / clustalBlockWidth + 1
+            return "CLUSTAL\n\n".count + residueCount + blockCount * (nameCount + rows.count + 1)
+        }
+    }
+
+    nonisolated private static func clustalNameWidth(_ names: [String]) -> Int {
+        (names.map(\.count).max() ?? 0) + clustalNamePadding
+    }
+
     nonisolated private static func serializeFASTA(rows: [AlignmentRow]) -> String {
         var output = ""
         let sequenceLength = rows.reduce(0) { $0 + $1.sequence.count }
@@ -498,7 +523,7 @@ enum AlignmentSerializer {
             AlignmentRow(name: sanitizedCLUSTALName($0.name), sequence: $0.sequence)
         }
         let alignmentLength = serializedRows.map(\.sequence.count).max() ?? 0
-        let nameColumnWidth = (serializedRows.map { $0.name.count }.max() ?? 0) + clustalNamePadding
+        let nameColumnWidth = clustalNameWidth(serializedRows.map(\.name))
 
         var output = "CLUSTAL\n\n"
         for blockStart in stride(from: 0, to: max(alignmentLength, 1), by: clustalBlockWidth) {

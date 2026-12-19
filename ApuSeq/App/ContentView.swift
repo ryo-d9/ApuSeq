@@ -95,10 +95,6 @@ private struct RootView: View {
     @State private var showsMAFFTAlignmentError = false
     @State private var operationErrorMessage = ""
     @State private var showsOperationError = false
-    @State private var editorGeneratedDocumentText: String?
-    @State private var pendingDocumentAlignment: AlignmentData?
-    @State private var documentSerializationTask: Task<Void, Never>?
-    @State private var documentSerializationGeneration = 0
     @State private var showsFASTAImporter = false
     @State private var fastaImportMode: FASTAImportMode = .unchanged
     @State private var isImportingFASTA = false
@@ -218,7 +214,7 @@ private struct RootView: View {
     }
 
     private var isEmptyDocument: Bool {
-        document.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        document.content.isEmpty
     }
 
     private var canCreateNamedAlignment: Bool {
@@ -267,9 +263,9 @@ private struct RootView: View {
     }
 
     private var sequenceTransformContext: SequenceTransformContext {
-        return SequenceTransformContext(
-            rawText: document.rawText,
-            sequenceKind: model.alignment.sequenceKind
+        SequenceTransformContext(
+            canTransform: model.alignment.sequenceKind == .nucleotide && !model.alignment.rows.isEmpty,
+            currentAlignment: { [model] in model.alignment }
         )
     }
 
@@ -410,7 +406,7 @@ private struct RootView: View {
     }
 
     private var canAlignWithMAFFT: Bool {
-        !isRunningMAFFTAlignment && !document.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isRunningMAFFTAlignment && !document.content.isEmpty
     }
 
     private var canAlignSelectedColumnsWithMAFFT: Bool {
@@ -632,7 +628,7 @@ private struct RootView: View {
                 sequenceKind: AppStrings.sequenceKindName(model.alignment.sequenceKind),
                 sequenceCount: displayAlignment.rows.count,
                 siteCount: displayAlignment.length,
-                sourceCharacterCount: document.rawText.count,
+                sourceCharacterCount: showsInspector ? document.content.characterCount : 0,
                 selectedSequenceCount: selectedSequenceCount,
                 selectedSiteCount: selectedResidueCount,
                 selectedStartPosition: selectedStartPosition,
@@ -663,20 +659,17 @@ private struct RootView: View {
             onCompletion: handleFASTAImport
         )
         .onAppear {
-            parseAndRender()
+            loadDocumentContent()
         }
         .onDisappear {
             cancelMAFFTAlignment()
             readPairAssemblyTask?.cancel()
-            flushPendingDocumentSerialization()
         }
-        .onChange(of: document.rawText) { _, newText in
-            if editorGeneratedDocumentText == newText {
-                editorGeneratedDocumentText = nil
-            } else {
-                cancelPendingDocumentSerialization()
-                parseAndRender()
-            }
+        .onChange(of: ObjectIdentifier(document)) { _, _ in
+            loadDocumentContent()
+        }
+        .onChange(of: document.restorationVersion) { _, _ in
+            loadDocumentContent()
         }
         .onChange(of: model.alignmentVersion) { _, _ in
             validateDisplayOrderMode()
@@ -735,9 +728,6 @@ private struct RootView: View {
         if mode == .edit, viewerMode != .edit, showEditModeAutosaveWarning {
             guard confirmEnteringEditMode() else { return }
         }
-        if viewerMode == .edit, mode != .edit {
-            flushPendingDocumentSerialization()
-        }
         viewerMode = mode
     }
 
@@ -776,19 +766,28 @@ private struct RootView: View {
         return true
     }
 
-    private func parseAndRender() {
+    private func loadDocumentContent() {
         if selectedReferenceRowID != nil, !model.containsRow(id: selectedReferenceRowID) {
             selectedReferenceRowID = nil
         }
         validateReferenceBackgroundMode()
-        model.parseAndRender(
-            rawText: document.rawText,
-            fontSize: alignmentFontSize,
-            needsIdentityByColumn: needsIdentityByColumn,
-            needsMajorityResidueByColumn: needsMajorityResidueByColumn,
-            displayOrderMode: effectiveDisplayOrderMode,
-            referenceName: selectedReferenceName
-        )
+        switch document.content {
+        case .rawText(let text):
+            model.parseAndRender(
+                rawText: text,
+                fontSize: alignmentFontSize,
+                needsIdentityByColumn: needsIdentityByColumn,
+                needsMajorityResidueByColumn: needsMajorityResidueByColumn,
+                displayOrderMode: effectiveDisplayOrderMode,
+                referenceName: selectedReferenceName
+            )
+        case .alignment(let alignment):
+            model.maintainsRowLengths = model.restoredRowLengthPolicy ?? (
+                alignment.rows.count >= 2 && alignment.rows.allSatisfy { $0.sequence.utf16.count == alignment.length }
+            )
+            model.restoredRowLengthPolicy = nil
+            renderDocumentAlignment(alignment)
+        }
         validateCurrentSequenceRow()
     }
 
@@ -855,8 +854,7 @@ private struct RootView: View {
             textRows: change.textRows,
             extendsToEnd: change.extendsToEnd
         ) else { return }
-        // NSTextView owns character-level undo. The model follows immediately;
-        // document serialization is coalesced separately for autosave.
+        // NSTextView owns character-level undo. Save captures the same edit as the viewer.
         model.applyEditorAlignment(
             edit.alignment,
             changedColumns: edit.changedColumns,
@@ -865,42 +863,7 @@ private struct RootView: View {
             needsMajorityResidueByColumn: needsMajorityResidueByColumn,
             referenceName: selectedReferenceName
         )
-        scheduleDocumentSerialization(for: edit.alignment)
-    }
-
-    private func scheduleDocumentSerialization(for alignment: AlignmentData) {
-        documentSerializationTask?.cancel()
-        documentSerializationGeneration += 1
-        let generation = documentSerializationGeneration
-        pendingDocumentAlignment = alignment
-        document.stageForSerialization(alignment)
-        documentSerializationTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, generation == documentSerializationGeneration else { return }
-            commitDocumentSerialization(alignment)
-        }
-    }
-
-    private func flushPendingDocumentSerialization() {
-        guard let pendingDocumentAlignment else { return }
-        cancelPendingDocumentSerialization()
-        commitDocumentSerialization(pendingDocumentAlignment)
-    }
-
-    private func cancelPendingDocumentSerialization() {
-        documentSerializationGeneration += 1
-        documentSerializationTask?.cancel()
-        documentSerializationTask = nil
-        pendingDocumentAlignment = nil
-    }
-
-    private func commitDocumentSerialization(_ alignment: AlignmentData) {
-        documentSerializationTask = nil
-        pendingDocumentAlignment = nil
-        let rebuilt = rebuildAlignment(fromRows: alignment.rows)
-        guard document.rawText != rebuilt else { return }
-        editorGeneratedDocumentText = rebuilt
-        document.rawText = rebuilt
+        document.replaceContent(with: .alignment(edit.alignment))
     }
 
     private func addSequence() {
@@ -1336,18 +1299,25 @@ private struct RootView: View {
             NSSound.beep()
             return
         }
-        let newText = rebuildAlignment(fromRows: alignment.rows)
-        flushPendingDocumentSerialization()
-        let currentText = document.rawText
-        guard currentText != newText else { return }
+        guard alignment.format != model.alignment.format || alignment.rows != model.alignment.rows else { return }
         let maintainsRowLengths = model.maintainsRowLengths && hasEqualLengths
-        registerRawTextUndo(
-            from: newText,
-            to: currentText,
-            maintaining: maintainsRowLengths,
-            actionName: undoActionName
-        )
+        let updatedContent = ApuSeqDocument.Snapshot.alignment(alignment)
+        if let undoManager {
+            Self.registerDocumentUndo(
+                on: undoManager,
+                document: document,
+                model: model,
+                from: (updatedContent, maintainsRowLengths),
+                to: (document.content, model.maintainsRowLengths),
+                actionName: undoActionName
+            )
+        }
         model.maintainsRowLengths = maintainsRowLengths
+        renderDocumentAlignment(alignment)
+        document.replaceContent(with: updatedContent)
+    }
+
+    private func renderDocumentAlignment(_ alignment: AlignmentData) {
         model.applyAlignment(
             alignment,
             fontSize: alignmentFontSize,
@@ -1356,37 +1326,18 @@ private struct RootView: View {
             displayOrderMode: effectiveDisplayOrderMode,
             referenceName: selectedReferenceName
         )
-        editorGeneratedDocumentText = newText
-        document.rawText = newText
     }
 
-    private func registerRawTextUndo(
-        from currentText: String,
-        to restoredText: String,
-        maintaining newPolicy: Bool,
-        actionName: String
-    ) {
-        guard let undoManager else { return }
-        Self.registerRawTextUndo(
-            on: undoManager,
-            document: document,
-            model: model,
-            from: (currentText, newPolicy),
-            to: (restoredText, model.maintainsRowLengths),
-            actionName: actionName
-        )
-    }
-
-    private static func registerRawTextUndo(
+    private static func registerDocumentUndo(
         on undoManager: UndoManager,
         document: ApuSeqDocument,
         model: AlignmentViewModel,
-        from current: (text: String, maintainsRowLengths: Bool),
-        to restored: (text: String, maintainsRowLengths: Bool),
+        from current: (content: ApuSeqDocument.Snapshot, maintainsRowLengths: Bool),
+        to restored: (content: ApuSeqDocument.Snapshot, maintainsRowLengths: Bool),
         actionName: String
     ) {
         undoManager.registerUndo(withTarget: document) { document in
-            registerRawTextUndo(
+            registerDocumentUndo(
                 on: undoManager,
                 document: document,
                 model: model,
@@ -1395,7 +1346,7 @@ private struct RootView: View {
                 actionName: actionName
             )
             model.restoredRowLengthPolicy = restored.maintainsRowLengths
-            document.rawText = restored.text
+            document.restoreContent(restored.content)
         }
         undoManager.setActionName(actionName)
     }
@@ -1475,10 +1426,6 @@ private struct RootView: View {
         }
         existingNames.insert(candidate)
         return candidate
-    }
-
-    private func rebuildAlignment(fromRows rows: [AlignmentRow]) -> String {
-        AlignmentSerializer.serialize(rows: rows, preferredFormat: preferredFormatForNamedSequenceEditing)
     }
 
     private func sameRowOrder(_ first: [AlignmentRow], _ second: [AlignmentRow]) -> Bool {

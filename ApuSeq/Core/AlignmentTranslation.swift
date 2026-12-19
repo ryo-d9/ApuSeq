@@ -49,7 +49,18 @@ struct CodingSequenceTranslation: Equatable, Sendable {
 
 enum AlignmentTranslator {
     static func translateFASTA(rawText: String, frameOffset: Int, codonTable: TranslationCodonTable) throws -> String {
-        let alignment = try AlignmentParser.parse(rawText)
+        try translateFASTA(
+            alignment: AlignmentParser.parse(rawText),
+            frameOffset: frameOffset,
+            codonTable: codonTable
+        )
+    }
+
+    static func translateFASTA(
+        alignment: AlignmentData,
+        frameOffset: Int,
+        codonTable: TranslationCodonTable
+    ) throws -> String {
         guard alignment.sequenceKind == .nucleotide else {
             throw AlignmentTranslationError.unsupportedSequenceKind
         }

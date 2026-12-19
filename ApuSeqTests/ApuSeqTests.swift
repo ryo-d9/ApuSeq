@@ -1357,7 +1357,7 @@ struct ApuSeqTests {
         }
         #expect(snapshotText == rawText)
 
-        document.rawText = ">Seq2\nTGCA\n"
+        document.replaceContent(with: .rawText(">Seq2\nTGCA\n"))
         guard case .rawText(let updatedText) = try document.snapshot(contentType: .plainText) else {
             Issue.record("Expected a raw-text document snapshot")
             return
@@ -1365,21 +1365,50 @@ struct ApuSeqTests {
         #expect(updatedText == ">Seq2\nTGCA\n")
     }
 
-    @Test func documentSnapshotCapturesPendingAlignmentBeforeDebounceCompletes() throws {
+    @Test func documentSnapshotImmediatelyCapturesEditedAlignment() throws {
         let document = ApuSeqDocument(rawText: ">Old\nAAAA\n")
         let pending = AlignmentParser.normalize(
             rows: [AlignmentRow(name: "New", sequence: "ACGT")],
             format: .fasta
         )
 
-        document.stageForSerialization(pending)
+        document.replaceContent(with: .alignment(pending))
 
         guard case .alignment(let snapshotAlignment) = try document.snapshot(contentType: .plainText) else {
             Issue.record("Expected an unserialized alignment snapshot")
             return
         }
         #expect(snapshotAlignment.rows == pending.rows)
-        #expect(document.rawText == ">Old\nAAAA\n")
+        #expect(document.content.characterCount == ">New\nACGT\n".count)
+        document.restoreContent(.rawText(">Old\nAAAA\n"))
+        #expect(document.restorationVersion == 1)
+        guard case .rawText(let restored) = try document.snapshot(contentType: .fasta) else {
+            Issue.record("Expected the restored raw-text snapshot")
+            return
+        }
+        #expect(restored == ">Old\nAAAA\n")
+    }
+
+    @Test(arguments: [AlignmentFormat.fasta, .plainText, .clustal])
+    func editedCharacterCountMatchesSerializedDocument(format: AlignmentFormat) {
+        let rows = [
+            AlignmentRow(name: "Alpha 🌱", sequence: String(repeating: "A", count: 61)),
+            AlignmentRow(name: "βeta", sequence: "AC--")
+        ]
+        let alignment = AlignmentParser.normalize(rows: rows, format: format)
+        let text = AlignmentSerializer.serialize(rows: rows, preferredFormat: format)
+        #expect(AlignmentSerializer.characterCount(of: alignment) == text.count)
+    }
+
+    @Test func transformingEditedAlignmentUsesItsCurrentRows() throws {
+        let alignment = AlignmentParser.normalize(
+            rows: [AlignmentRow(name: "Edited", sequence: "ATG")],
+            format: .fasta
+        )
+        let translation = try AlignmentTranslator.translateFASTA(alignment: alignment, frameOffset: 0, codonTable: .standard)
+        #expect(translation == ">Edited\nM")
+        let reverseComplement = try AlignmentReverseComplementer.reverseComplementFASTA(alignment: alignment)
+        #expect(reverseComplement == ">Edited\nCAT")
     }
 
     @Test func documentInitializesGeneratedRawTextWithoutMutation() throws {

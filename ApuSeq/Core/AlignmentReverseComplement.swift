@@ -13,7 +13,10 @@ nonisolated enum AlignmentReverseComplementError: LocalizedError {
 
 nonisolated enum AlignmentReverseComplementer {
     static func reverseComplementFASTA(rawText: String) throws -> String {
-        let alignment = try AlignmentParser.parse(rawText)
+        try reverseComplementFASTA(alignment: AlignmentParser.parse(rawText))
+    }
+
+    static func reverseComplementFASTA(alignment: AlignmentData) throws -> String {
         guard alignment.sequenceKind == .nucleotide else {
             throw AlignmentReverseComplementError.unsupportedSequenceKind
         }
