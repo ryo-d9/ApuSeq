@@ -37,10 +37,14 @@ enum MAFFTAligner {
     }
 
     nonisolated static func alignAuto(rows: [AlignmentRow]) async throws -> [AlignmentRow] {
+        try await alignAuto(rows: rows, sequenceKind: nil)
+    }
+
+    nonisolated static func alignAuto(rows: [AlignmentRow], sequenceKind: SequenceKind?) async throws -> [AlignmentRow] {
         let processBox = MAFFTProcessBox()
         return try await withTaskCancellationHandler {
             try await Task.detached(priority: .userInitiated) {
-                try alignAutoSynchronously(rows: rows, processBox: processBox)
+                try alignAutoSynchronously(rows: rows, sequenceKind: sequenceKind, processBox: processBox)
             }.value
         } onCancel: {
             processBox.terminate()
@@ -49,11 +53,15 @@ enum MAFFTAligner {
 
     nonisolated private static func alignAutoSynchronously(rawText: String, processBox: MAFFTProcessBox) throws -> String {
         let alignment = try AlignmentParser.parse(rawText)
-        let alignedRows = try alignAutoSynchronously(rows: alignment.rows, processBox: processBox)
+        let alignedRows = try alignAutoSynchronously(rows: alignment.rows, sequenceKind: nil, processBox: processBox)
         return AlignmentSerializer.serialize(rows: alignedRows, preferredFormat: .fasta)
     }
 
-    nonisolated private static func alignAutoSynchronously(rows: [AlignmentRow], processBox: MAFFTProcessBox) throws -> [AlignmentRow] {
+    nonisolated private static func alignAutoSynchronously(
+        rows: [AlignmentRow],
+        sequenceKind: SequenceKind?,
+        processBox: MAFFTProcessBox
+    ) throws -> [AlignmentRow] {
         guard rows.count >= 2 else {
             throw MAFFTAlignmentError.invalidInput
         }
@@ -76,6 +84,7 @@ enum MAFFTAligner {
             executableURL: mafftURL,
             inputURL: inputURL,
             temporaryDirectory: temporaryDirectory,
+            sequenceKind: sequenceKind,
             processBox: processBox
         )
         try Task.checkCancellation()
@@ -119,10 +128,20 @@ enum MAFFTAligner {
         return directory
     }
 
+    nonisolated static func alignmentOptions(sequenceKind: SequenceKind?) -> [String] {
+        let options = ["--quiet", "--auto", "--anysymbol"]
+        switch sequenceKind {
+        case .aminoAcid: return options + ["--amino"]
+        case .nucleotide: return options + ["--nuc"]
+        case nil: return options
+        }
+    }
+
     nonisolated private static func runMAFFT(
         executableURL: URL,
         inputURL: URL,
         temporaryDirectory: URL,
+        sequenceKind: SequenceKind?,
         processBox: MAFFTProcessBox
     ) throws -> String {
         try Task.checkCancellation()
@@ -131,7 +150,7 @@ enum MAFFTAligner {
         let errorPipe = Pipe()
 
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [executableURL.path, "--quiet", "--auto", "--anysymbol", inputURL.path]
+        process.arguments = [executableURL.path] + alignmentOptions(sequenceKind: sequenceKind) + [inputURL.path]
         process.currentDirectoryURL = executableURL.deletingLastPathComponent()
         process.standardOutput = outputPipe
         process.standardError = errorPipe

@@ -242,7 +242,7 @@ enum AminoAcidGuidedNucleotideAligner {
         let aminoAcidRows = zip(rows, translations).map { row, translation in
             AlignmentRow(id: row.id, name: row.name, sequence: translation.aminoAcids)
         }
-        let alignedAminoAcidRows = try await MAFFTAligner.alignAuto(rows: aminoAcidRows)
+        let alignedAminoAcidRows = try await MAFFTAligner.alignAuto(rows: aminoAcidRows, sequenceKind: .aminoAcid)
         guard alignedAminoAcidRows.count == translations.count else {
             throw AminoAcidGuidedNucleotideAlignmentError.alignedSequenceCountMismatch
         }

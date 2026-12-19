@@ -527,13 +527,17 @@ struct ApuSeqTests {
         #expect(sequences == rows.map(\.sequence))
     }
 
-    @Test func aminoAcidGuidedAlignmentPreservesStopCodons() async throws {
-        let rawText = """
-        >seq1
-        ATGTAAATGTGA
-        >seq2
-        ATGTAGATGTAA
-        """
+    @Test func mafftOptionsPreserveAutoStrategyWithExplicitProteinType() {
+        #expect(MAFFTAligner.alignmentOptions(sequenceKind: nil) == ["--quiet", "--auto", "--anysymbol"])
+        #expect(MAFFTAligner.alignmentOptions(sequenceKind: .aminoAcid) == ["--quiet", "--auto", "--anysymbol", "--amino"])
+    }
+
+    @Test(arguments: [
+        ["ATGTAAATGTGA", "ATGTAGATGTAA"],
+        ["GCTTGTGGTACTTAA", "GCTTGTGGTACTTAG"]
+    ])
+    func aminoAcidGuidedAlignmentPreservesStopCodons(sequences: [String]) async throws {
+        let rawText = ">seq1\n\(sequences[0])\n>seq2\n\(sequences[1])"
 
         let aligned = try await AminoAcidGuidedNucleotideAligner.align(
             rawText: rawText,
@@ -542,9 +546,9 @@ struct ApuSeqTests {
         )
 
         let rows = try AlignmentParser.parse(aligned).rows
-        let sequences = rows.map { $0.sequence.filter { $0 != "-" } }
+        let restoredSequences = rows.map { $0.sequence.filter { $0 != "-" } }
 
-        #expect(sequences == ["ATGTAAATGTGA", "ATGTAGATGTAA"])
+        #expect(restoredSequences == sequences)
     }
 
     @Test func textDecodingReadsUTF8UTF16AndShiftJIS() throws {
