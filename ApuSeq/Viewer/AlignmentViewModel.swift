@@ -347,10 +347,9 @@ final class AlignmentViewModel {
         displayOrderMode: AlignmentDisplayOrderMode,
         preservesTextStorage: Bool = false
     ) {
-        let textChanged = renderedAlignment.namesChecksum != rendered.namesChecksum ||
-            renderedAlignment.sequenceChecksum != rendered.sequenceChecksum ||
-            renderedAlignment.nameAttributedText.length != rendered.nameAttributedText.length ||
-            renderedAlignment.sequenceText.map { ($0 as NSString).length } != rendered.sequenceText.map { ($0 as NSString).length }
+        let textChanged = renderedAlignment.sequenceChecksum != rendered.sequenceChecksum ||
+            renderedAlignment.textRows.textLength != rendered.textRows.textLength ||
+            (renderedAlignment.sequenceText == nil) != (rendered.sequenceText == nil)
         renderedAlignment = rendered
         columnStatisticsVersion &+= 1
         if displayedRowIndices.elementsEqual(alignment.rows.indices) {

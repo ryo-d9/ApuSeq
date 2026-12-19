@@ -808,6 +808,35 @@ struct ApuSeqTests {
         #expect(result.changedColumns == 4..<5)
     }
 
+    @MainActor
+    @Test func renamingRowsUpdatesNameColumnWithoutReplacingSequenceText() async throws {
+        let model = AlignmentViewModel()
+        let row = AlignmentRow(name: "Old", sequence: "ACGT")
+        let original = AlignmentParser.normalize(rows: [row], format: .fasta)
+        let renamed = AlignmentParser.normalize(
+            rows: [AlignmentRow(id: row.id, name: "A much longer sequence name", sequence: row.sequence)],
+            format: .fasta
+        )
+
+        model.applyAlignment(
+            original, fontSize: 13, needsIdentityByColumn: false, needsMajorityResidueByColumn: false,
+            displayOrderMode: .original, referenceName: nil
+        )
+        try await waitUntil { model.displayedRows.first?.name == "Old" }
+        let contentVersion = model.contentVersion
+        let originalWidth = model.renderedAlignment.nameColumnWidth
+
+        model.applyAlignment(
+            renamed, fontSize: 13, needsIdentityByColumn: false, needsMajorityResidueByColumn: false,
+            displayOrderMode: .original, referenceName: nil
+        )
+        try await waitUntil { model.displayedRows.first?.name == "A much longer sequence name" }
+
+        #expect(model.renderedAlignment.nameColumnWidth > originalWidth)
+        #expect(model.renderedAlignment.sequenceText == "ACGT\n")
+        #expect(model.contentVersion == contentVersion)
+    }
+
     @Test func rendererBuildsTextIndexInDisplayOrder() {
         let alignment = AlignmentParser.normalize(
             rows: [

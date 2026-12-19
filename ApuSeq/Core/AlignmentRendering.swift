@@ -1,38 +1,30 @@
 import AppKit
 import Foundation
 
-struct RenderedAlignment: @unchecked Sendable {
+struct RenderedAlignment: Sendable {
     let sequenceText: String?
     let textRows: AlignmentTextRows
-    let nameAttributedText: NSAttributedString
     let nameColumnWidth: CGFloat
     let identityByColumn: [Float]
     let majorityResidueByColumn: [UInt8]
-    let namesChecksum: UInt64
     let sequenceChecksum: UInt64
 
     nonisolated static let empty = RenderedAlignment(
         sequenceText: "",
         textRows: AlignmentTextRows(lengths: []),
-        nameAttributedText: NSAttributedString(string: ""),
         nameColumnWidth: 120,
         identityByColumn: [],
         majorityResidueByColumn: [],
-        namesChecksum: 0,
         sequenceChecksum: 0
     )
 }
 
 struct RenderedFingerprint: Equatable {
-    let namesChecksum: UInt64
     let sequenceChecksum: UInt64
-    let nameLength: Int
     let sequenceLength: Int
 
     static let empty = RenderedFingerprint(
-        namesChecksum: 0,
         sequenceChecksum: 0,
-        nameLength: 0,
         sequenceLength: 0
     )
 }
@@ -53,14 +45,7 @@ enum AlignmentRenderer {
 
         let resolvedRowIndices = rowIndices ?? Array(alignment.rows.indices)
         let rows = resolvedRowIndices.map { alignment.rows[$0] }
-        let nameWidth = rows.map { $0.name.count }.max() ?? 0
         let baseFont = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        let nameAttributes: [NSAttributedString.Key: Any] = [
-            .font: baseFont,
-            .foregroundColor: NSColor.secondaryLabelColor
-        ]
-
-        let namesAttributed = NSMutableAttributedString()
         var sequenceText: String? = includesSequenceText ? String() : nil
         let textRows = AlignmentTextRows(lengths: includesSequenceText ? rows.map { $0.sequence.utf16.count } : [])
         sequenceText?.reserveCapacity(textRows.textLength)
@@ -78,18 +63,12 @@ enum AlignmentRenderer {
                 changedColumns: changedColumns
             )
             : []
-        var namesHasher = Hasher()
         var sequenceHasher = Hasher()
 
         for row in rows {
             guard !Task.isCancelled else { return .empty }
-            let paddedName = row.name.padding(toLength: nameWidth, withPad: " ", startingAt: 0)
-            let nameLine = paddedName + "\n"
             let sequenceLine = row.sequence + "\n"
-            namesHasher.combine(nameLine)
             sequenceHasher.combine(sequenceLine)
-
-            namesAttributed.append(NSAttributedString(string: nameLine, attributes: nameAttributes))
             sequenceText?.append(sequenceLine)
         }
 
@@ -97,11 +76,9 @@ enum AlignmentRenderer {
         return RenderedAlignment(
             sequenceText: sequenceText,
             textRows: textRows,
-            nameAttributedText: namesAttributed,
             nameColumnWidth: nameColumnWidth,
             identityByColumn: identityByColumn,
             majorityResidueByColumn: majorityResidueByColumn,
-            namesChecksum: UInt64(bitPattern: Int64(namesHasher.finalize())),
             sequenceChecksum: UInt64(bitPattern: Int64(sequenceHasher.finalize()))
         )
     }

@@ -17,10 +17,8 @@ struct AlignmentTextRowChange: Sendable {
 struct AlignmentTextViewport: NSViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
 
-    let nameAttributedText: NSAttributedString
     let sequenceText: String?
     let textRows: AlignmentTextRows
-    let namesChecksum: UInt64
     let sequenceChecksum: UInt64
     let alignmentLength: Int
     let maintainsRowLengths: Bool
@@ -180,9 +178,7 @@ struct AlignmentTextViewport: NSViewRepresentable {
 
         if let sequenceText {
             let fingerprint = RenderedFingerprint(
-                namesChecksum: namesChecksum,
                 sequenceChecksum: sequenceChecksum,
-                nameLength: nameAttributedText.length,
                 sequenceLength: textRows.textLength
             )
             if context.coordinator.lastContentVersion != contentVersion ||
