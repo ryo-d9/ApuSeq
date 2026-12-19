@@ -803,6 +803,33 @@ struct ApuSeqTests {
     }
 
     @MainActor
+    @Test(arguments: [
+        ("ATCGT\nACGT-\n", true, "ACGT\nACGT\n"),
+        ("ATCGT-\nACGT--\n", true, "ACGT-\nACGT-\n"),
+        ("ATCGT\nACGTA\n", true, "ACGT-\nACGTA\n"),
+        ("ATCGT\nACGT-\n", false, "ACGT\nACGT-\n"),
+        ("ATCGT\nACGT.\n", true, "ACGT\nACGT\n")
+    ])
+    func deletionTrimsOnlyNewTrailingGapColumns(
+        original: String,
+        maintainsRowLengths: Bool,
+        expected: String
+    ) {
+        let textView = AlignmentViewportSequenceTextView(frame: .zero)
+        let originalRows = AlignmentTextRows(text: original)
+        textView.maintainsRowLengths = maintainsRowLengths
+        textView.replaceAlignmentText(original)
+        textView.alignmentLength = originalRows.ranges.map(\.length).max() ?? 0
+
+        textView.applyAlignmentReplacement("", to: [NSRange(location: 1, length: 1)])
+
+        #expect(textView.string == expected)
+        let expectedRows = AlignmentTextRows(text: expected)
+        #expect(textView.textRows.ranges == expectedRows.ranges)
+        #expect(textView.alignmentLength == expectedRows.ranges.map(\.length).max())
+    }
+
+    @MainActor
     @Test func editingLaterVariableLengthRowUsesItsActualOffset() {
         let textView = AlignmentViewportSequenceTextView(frame: .zero)
         textView.replaceAlignmentText("ACGT\nA\nAC--\n")

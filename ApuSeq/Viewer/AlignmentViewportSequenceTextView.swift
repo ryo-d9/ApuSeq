@@ -102,25 +102,50 @@ final class AlignmentViewportSequenceTextView: NSTextView {
         }
 
         let editedLength = editedSequences.values.map { $0.utf16.count }.max() ?? 0
-        let targetLength = max(oldLength, editedLength)
-        let affectedRows = maintainsRowLengths && targetLength > oldLength
+        var targetLength = max(oldLength, editedLength)
+        if maintainsRowLengths, replacement.isEmpty, oldLength > 1 {
+            targetLength = lengthAfterTrimmingNewTrailingGaps(
+                from: sourceText,
+                editedSequences: editedSequences,
+                oldLength: oldLength
+            )
+        }
+        let affectedRows = maintainsRowLengths && targetLength != oldLength
             ? Array(textRows.ranges.indices)
             : editedSequences.keys.sorted()
         var patches: [TextPatch] = []
         var offsetChange = 0
         for row in affectedRows {
             let range = textRows.ranges[row]
-            let oldSequence = sourceText.substring(with: range)
-            var newSequence = editedSequences[row] ?? oldSequence
-            if maintainsRowLengths {
-                newSequence += String(repeating: "-", count: targetLength - newSequence.utf16.count)
+            let newLineStart = range.location + offsetChange
+            let patch: TextPatch?
+            if var newSequence = editedSequences[row] {
+                if maintainsRowLengths {
+                    let lengthChange = targetLength - newSequence.utf16.count
+                    if lengthChange < 0 {
+                        newSequence.removeLast(-lengthChange)
+                    } else {
+                        newSequence += String(repeating: "-", count: lengthChange)
+                    }
+                }
+                patch = textPatch(
+                    from: sourceText.substring(with: range),
+                    to: newSequence,
+                    oldLineStart: range.location,
+                    newLineStart: newLineStart
+                )
+            } else {
+                let sharedLength = min(range.length, targetLength)
+                let oldRange = NSRange(location: range.location + sharedLength, length: range.length - sharedLength)
+                let newRange = NSRange(location: newLineStart + sharedLength, length: targetLength - sharedLength)
+                patch = TextPatch(
+                    oldRange: oldRange,
+                    newRange: newRange,
+                    oldText: sourceText.substring(with: oldRange),
+                    newText: String(repeating: "-", count: newRange.length)
+                )
             }
-            if let patch = textPatch(
-                from: oldSequence,
-                to: newSequence,
-                oldLineStart: range.location,
-                newLineStart: range.location + offsetChange
-            ) {
+            if let patch {
                 patches.append(patch)
                 offsetChange += patch.newRange.length - patch.oldRange.length
             }
@@ -144,6 +169,48 @@ final class AlignmentViewportSequenceTextView: NSTextView {
             actionName: String(localized: "Edit")
         )
         didChangeText()
+    }
+
+    private func lengthAfterTrimmingNewTrailingGaps(
+        from sourceText: NSString,
+        editedSequences: [Int: String],
+        oldLength: Int
+    ) -> Int {
+        // Shortened rows are treated as padded to the previous width for this comparison.
+        // Keep at least one column, including when the edit removes the last residue.
+        var newTrailingGaps = oldLength
+        for (row, range) in textRows.ranges.enumerated() {
+            if let sequence = editedSequences[row] {
+                let text = sequence as NSString
+                let padding = oldLength - text.length
+                newTrailingGaps = min(newTrailingGaps, padding + trailingGapCount(
+                    in: text,
+                    range: NSRange(location: 0, length: text.length),
+                    limit: max(newTrailingGaps - padding, 0)
+                ))
+            } else {
+                newTrailingGaps = trailingGapCount(in: sourceText, range: range, limit: newTrailingGaps)
+            }
+            if newTrailingGaps == 0 { return oldLength }
+        }
+
+        var oldTrailingGaps = newTrailingGaps
+        for range in textRows.ranges {
+            oldTrailingGaps = trailingGapCount(in: sourceText, range: range, limit: oldTrailingGaps)
+            if oldTrailingGaps == 0 { break }
+        }
+        return max(1, oldLength - (newTrailingGaps - oldTrailingGaps))
+    }
+
+    private func trailingGapCount(in text: NSString, range: NSRange, limit: Int) -> Int {
+        let end = NSMaxRange(range)
+        let maximum = min(range.length, limit)
+        var count = 0
+        while count < maximum,
+              normalizedResidueCode(text.character(at: end - count - 1)) == 45 {
+            count += 1
+        }
+        return count
     }
 
     private func captureSelectionState() -> SelectionState {
