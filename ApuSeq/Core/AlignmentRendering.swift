@@ -124,7 +124,7 @@ enum AlignmentStatistics {
         previous: [Float],
         changedColumns: Range<Int>?
     ) -> [Float] {
-        guard let length = rows.first?.sequence.count, length > 0 else { return [] }
+        guard let length = rows.map({ $0.sequence.utf16.count }).max(), length > 0 else { return [] }
         let sequences = rows.map { $0.sequence as NSString }
         var identity = resized(previous, to: length, defaultValue: 0)
         let columns = resolvedColumns(changedColumns, existingCount: previous.count, length: length)
@@ -250,7 +250,7 @@ enum AlignmentStatistics {
         previous: [UInt8],
         changedColumns: Range<Int>?
     ) -> [UInt8] {
-        guard let length = rows.first?.sequence.count, length > 0 else { return [] }
+        guard let length = rows.map({ $0.sequence.utf16.count }).max(), length > 0 else { return [] }
         let sequences = rows.map { $0.sequence as NSString }
         var majority = resized(previous, to: length, defaultValue: 0)
         let columns = resolvedColumns(changedColumns, existingCount: previous.count, length: length)

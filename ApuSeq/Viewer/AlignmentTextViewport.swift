@@ -4,6 +4,8 @@ import SwiftUI
 struct AlignmentTextChange {
     let changedRows: [AlignmentTextRowChange]
     let editedRanges: [NSRange]
+    let textRows: AlignmentTextRows
+    let extendsToEnd: Bool
     let alignmentLength: Int
 }
 
@@ -20,6 +22,7 @@ struct AlignmentTextViewport: NSViewRepresentable {
     let namesChecksum: UInt64
     let sequenceChecksum: UInt64
     let alignmentLength: Int
+    let maintainsRowLengths: Bool
     let identityByColumn: [Float]
     let majorityResidueByColumn: [UInt8]
     let backgroundMode: AlignmentBackgroundMode
@@ -182,18 +185,18 @@ struct AlignmentTextViewport: NSViewRepresentable {
             )
             if context.coordinator.lastContentVersion != contentVersion ||
                 context.coordinator.lastRenderedFingerprint != fingerprint {
-                let previousAlignmentLength = containerView.sequenceTextView.alignmentLength
+                let previousTextRows = containerView.sequenceTextView.textRows
                 let selectedRanges = context.coordinator.logicalRanges(
                     from: containerView.sequenceTextView.selectedRanges.map(\.rangeValue),
-                    alignmentLength: previousAlignmentLength
+                    textRows: previousTextRows
                 )
                 let columnSelectionRanges = context.coordinator.logicalRanges(
                     from: containerView.sequenceTextView.columnSelectionRanges,
-                    alignmentLength: previousAlignmentLength
+                    textRows: previousTextRows
                 )
                 let columnSelectionAnchor = context.coordinator.logicalLocation(
                     from: containerView.sequenceTextView.columnSelectionAnchor,
-                    alignmentLength: previousAlignmentLength
+                    textRows: previousTextRows
                 )
                 let columnSelectionWidth = containerView.sequenceTextView.columnSelectionWidth
                 containerView.sequenceTextView.replaceAlignmentText(sequenceText)
@@ -228,6 +231,7 @@ struct AlignmentTextViewport: NSViewRepresentable {
             context.coordinator.lastUsesDarkFont = usesDarkFont
         }
 
+        containerView.sequenceTextView.maintainsRowLengths = maintainsRowLengths
         containerView.sequenceTextView.updateAlignmentDisplay(
             alignmentLength: alignmentLength,
             identityByColumn: identityByColumn,
@@ -365,6 +369,8 @@ struct AlignmentTextViewport: NSViewRepresentable {
                 AlignmentTextChange(
                     changedRows: changedRows,
                     editedRanges: editedRanges,
+                    textRows: sequenceView.textRows,
+                    extendsToEnd: sequenceView.editedRowLengthsChanged,
                     alignmentLength: sequenceView.alignmentLength
                 )
             )
@@ -403,11 +409,8 @@ struct AlignmentTextViewport: NSViewRepresentable {
 
         func addVerticalCursors(in textView: AlignmentViewportSequenceTextView, direction: Int) -> Bool {
             guard direction == -1 || direction == 1 else { return false }
-            let lineSpan = textView.alignmentLength + 1
-            guard lineSpan > 1 else { return false }
-            let text = textView.string as NSString
-            let textLength = text.length
-            guard textLength > 0 else { return false }
+            let textRows = textView.textRows
+            guard textView.alignmentLength > 0 else { return false }
 
             let currentRanges = textView.selectedRanges.map(\.rangeValue)
             guard !currentRanges.isEmpty else { return false }
@@ -430,40 +433,27 @@ struct AlignmentTextViewport: NSViewRepresentable {
                 textView.columnSelectionAnchor = anchorLocation
                 textView.columnSelectionWidth = baseWidth
             }
-            guard anchorLocation >= 0, anchorLocation < textLength else { return false }
-
-            let anchorColumn = anchorLocation % lineSpan
-            let clampedWidth = min(baseWidth, max(textView.alignmentLength - anchorColumn, 1))
-
-            let normalizedRanges: [NSRange] = currentRanges.compactMap { range in
-                let location = range.location
-                guard location >= 0, location < textLength else { return nil }
-                guard text.character(at: location) != 10 else { return nil }
-                return NSRange(location: location, length: clampedWidth)
+            guard let anchor = textRows.position(at: anchorLocation),
+                  anchor.column < textRows.ranges[anchor.row].length else { return false }
+            let selectedRows = currentRanges.compactMap { range in
+                textRows.position(at: range.location)?.row
             }
-
-            var minDelta = 0
-            var maxDelta = 0
-            for range in normalizedRanges {
-                let deltaLocation = range.location - anchorLocation
-                guard deltaLocation % lineSpan == 0 else { continue }
-                let delta = deltaLocation / lineSpan
-                minDelta = min(minDelta, delta)
-                maxDelta = max(maxDelta, delta)
+            var targetRow = direction < 0
+                ? (selectedRows.min() ?? anchor.row) - 1
+                : (selectedRows.max() ?? anchor.row) + 1
+            while textRows.ranges.indices.contains(targetRow),
+                  anchor.column >= textRows.ranges[targetRow].length {
+                targetRow += direction
             }
+            guard let targetRange = textRows.range(row: targetRow, column: anchor.column, length: baseWidth),
+                  let anchorRange = textRows.range(row: anchor.row, column: anchor.column, length: baseWidth)
+            else { return false }
 
-            let nextDelta = (direction < 0) ? (minDelta - 1) : (maxDelta + 1)
-            let target = anchorLocation + (nextDelta * lineSpan)
-            guard target >= 0, target < textLength else { return false }
-            guard text.character(at: target) != 10 else { return false }
-            if normalizedRanges.contains(where: { $0.location == target && $0.length == clampedWidth }) {
-                return false
+            var mergedRanges = selectedRows.compactMap {
+                textRows.range(row: $0, column: anchor.column, length: baseWidth)
             }
+            mergedRanges.append(targetRange)
 
-            var mergedRanges = normalizedRanges
-            mergedRanges.append(NSRange(location: target, length: clampedWidth))
-
-            let anchorRange = NSRange(location: anchorLocation, length: clampedWidth)
             let otherRanges = mergedRanges
                 .filter { !NSEqualRanges($0, anchorRange) }
                 .sorted { lhs, rhs in
@@ -482,73 +472,26 @@ struct AlignmentTextViewport: NSViewRepresentable {
         }
 
         func updateSelectedResidueCount(in textView: NSTextView) {
-            let alignmentLength = (textView as? AlignmentViewportSequenceTextView)?.alignmentLength ?? 0
-            guard alignmentLength > 0 else {
-                scheduleSelectionSummaryUpdate(
-                    SelectionSummary(
-                        residueCount: 0,
-                        sequenceCount: 0,
-                        startPosition: nil,
-                        endPosition: nil,
-                        currentRowIndex: nil
-                    )
-                )
-                return
-            }
-
-            let lineSpan = alignmentLength + 1
-            let textLength = (textView.string as NSString).length
-            let currentRowIndex: Int?
-            if textLength > 0 {
-                let clampedLocation = min(max(textView.selectedRange().location, 0), max(textLength - 1, 0))
-                let rowCount = max(textLength / lineSpan, 1)
-                currentRowIndex = min(clampedLocation / lineSpan, rowCount - 1)
-            } else {
-                currentRowIndex = nil
-            }
+            guard let sequenceView = textView as? AlignmentViewportSequenceTextView else { return }
+            let textRows = sequenceView.textRows
             scheduleSelectionSummaryUpdate(
                 Self.selectionSummary(
-                    for: textView.selectedRanges.map(\.rangeValue),
-                    alignmentLength: alignmentLength,
-                    textLength: textLength,
-                    currentRowIndex: currentRowIndex
+                    for: sequenceView.selectedRanges.map(\.rangeValue),
+                    textRows: textRows,
+                    currentRowIndex: textRows.position(at: sequenceView.selectedRange().location)?.row
                 )
             )
         }
 
         static func selectionSummary(
             for ranges: [NSRange],
-            alignmentLength: Int,
-            textLength: Int,
+            textRows: AlignmentTextRows,
             currentRowIndex: Int?
         ) -> SelectionSummary {
-            guard alignmentLength > 0, textLength > 0 else {
-                return SelectionSummary(
-                    residueCount: 0,
-                    sequenceCount: 0,
-                    startPosition: nil,
-                    endPosition: nil,
-                    currentRowIndex: currentRowIndex
-                )
-            }
-
-            let lineSpan = alignmentLength + 1
             var intervalsByRow: [Int: [Range<Int>]] = [:]
-            for range in ranges where range.length > 0 && range.location != NSNotFound {
-                let start = min(max(range.location, 0), textLength)
-                let availableLength = textLength - start
-                let end = start + min(max(range.length, 0), availableLength)
-                guard start < end else { continue }
-
-                let firstRow = start / lineSpan
-                let lastRow = (end - 1) / lineSpan
-                for row in firstRow...lastRow {
-                    let rowStart = row * lineSpan
-                    let lowerBound = max(start - rowStart, 0)
-                    let upperBound = min(end - rowStart, alignmentLength)
-                    if lowerBound < upperBound {
-                        intervalsByRow[row, default: []].append(lowerBound..<upperBound)
-                    }
+            for range in ranges {
+                textRows.forEachIntersection(in: range) { row, columns in
+                    intervalsByRow[row, default: []].append(columns)
                 }
             }
 
@@ -613,27 +556,17 @@ struct AlignmentTextViewport: NSViewRepresentable {
             lastAppliedSelectionSummary = summary
         }
 
-        func logicalRanges(from ranges: [NSRange], alignmentLength: Int) -> [LogicalRange] {
-            guard alignmentLength >= 0 else { return [] }
-            let lineSpan = alignmentLength + 1
-            guard lineSpan > 0 else { return [] }
-            return ranges.compactMap { range in
-                guard range.location != NSNotFound, range.location >= 0 else { return nil }
-                let row = range.location / lineSpan
-                let column = min(range.location % lineSpan, alignmentLength)
-                let length = min(max(range.length, 0), max(alignmentLength - column, 0))
-                return LogicalRange(row: row, column: column, length: length)
+        func logicalRanges(from ranges: [NSRange], textRows: AlignmentTextRows) -> [LogicalRange] {
+            ranges.compactMap { range in
+                guard let position = textRows.position(at: range.location) else { return nil }
+                let length = min(range.length, textRows.ranges[position.row].length - position.column)
+                return LogicalRange(row: position.row, column: position.column, length: length)
             }
         }
 
-        func logicalLocation(from location: Int?, alignmentLength: Int) -> LogicalLocation? {
-            guard let location, location != NSNotFound, location >= 0 else { return nil }
-            let lineSpan = alignmentLength + 1
-            guard lineSpan > 0 else { return nil }
-            return LogicalLocation(
-                row: location / lineSpan,
-                column: min(location % lineSpan, alignmentLength)
-            )
+        func logicalLocation(from location: Int?, textRows: AlignmentTextRows) -> LogicalLocation? {
+            guard let location, let position = textRows.position(at: location) else { return nil }
+            return LogicalLocation(row: position.row, column: position.column)
         }
 
         func restoreSelection(
@@ -643,9 +576,9 @@ struct AlignmentTextViewport: NSViewRepresentable {
             columnSelectionWidth: Int,
             in textView: AlignmentViewportSequenceTextView
         ) {
-            let textLength = (textView.string as NSString).length
+            let textRows = textView.textRows
             let restoredRanges = selectedRanges.compactMap {
-                range(from: $0, alignmentLength: textView.alignmentLength, textLength: textLength)
+                textRows.range(row: $0.row, column: $0.column, length: $0.length)
             }
             guard !restoredRanges.isEmpty else { return }
 
@@ -655,31 +588,13 @@ struct AlignmentTextViewport: NSViewRepresentable {
                 stillSelecting: false
             )
             textView.columnSelectionRanges = columnSelectionRanges.compactMap {
-                range(from: $0, alignmentLength: textView.alignmentLength, textLength: textLength)
+                textRows.range(row: $0.row, column: $0.column, length: $0.length)
             }
             textView.columnSelectionAnchor = columnSelectionAnchor.flatMap {
-                location(from: $0, alignmentLength: textView.alignmentLength, textLength: textLength)
+                textRows.range(row: $0.row, column: $0.column)?.location
             }
             textView.columnSelectionWidth = columnSelectionWidth
         }
-
-        private func range(from logicalRange: LogicalRange, alignmentLength: Int, textLength: Int) -> NSRange? {
-            guard logicalRange.row >= 0, logicalRange.column >= 0 else { return nil }
-            let lineSpan = alignmentLength + 1
-            let location = logicalRange.row * lineSpan + min(logicalRange.column, alignmentLength)
-            guard location <= textLength else { return nil }
-            let length = min(logicalRange.length, max(alignmentLength - logicalRange.column, 0))
-            return NSRange(location: location, length: min(length, max(textLength - location, 0)))
-        }
-
-        private func location(from logicalLocation: LogicalLocation, alignmentLength: Int, textLength: Int) -> Int? {
-            guard logicalLocation.row >= 0, logicalLocation.column >= 0 else { return nil }
-            let lineSpan = alignmentLength + 1
-            let location = logicalLocation.row * lineSpan + min(logicalLocation.column, alignmentLength)
-            guard location <= textLength else { return nil }
-            return location
-        }
-
 
         private func syncHorizontalOffset(from source: NSScrollView, to destination: NSScrollView) {
             guard !isSyncingScroll else { return }

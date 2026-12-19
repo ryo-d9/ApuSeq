@@ -11,6 +11,8 @@ final class AlignmentViewModel {
     var renderedDisplayOrderMode: AlignmentDisplayOrderMode = .original
     var parseErrorMessage: String?
     var contentVersion = 0
+    var maintainsRowLengths = false
+    @ObservationIgnored var restoredRowLengthPolicy: Bool?
 
     private(set) var alignmentVersion = 0
     private var parseTask: Task<Void, Never>?
@@ -40,9 +42,12 @@ final class AlignmentViewModel {
     ) {
         parseTask?.cancel()
         renderTask?.cancel()
+        let restoredRowLengthPolicy = self.restoredRowLengthPolicy
+        self.restoredRowLengthPolicy = nil
 
         guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             alignment = .empty
+            maintainsRowLengths = false
             alignmentVersion += 1
             renderedAlignment = .empty
             displayedRows = []
@@ -62,6 +67,9 @@ final class AlignmentViewModel {
                 try Task.checkCancellation()
                 await MainActor.run {
                     alignment = parsed
+                    maintainsRowLengths = restoredRowLengthPolicy ?? (
+                        parsed.rows.count >= 2 && parsed.rows.allSatisfy { $0.sequence.utf16.count == parsed.length }
+                    )
                     alignmentVersion += 1
                     parseErrorMessage = nil
                     clearCache()
@@ -78,6 +86,7 @@ final class AlignmentViewModel {
             } catch {
                 await MainActor.run {
                     alignment = .empty
+                    maintainsRowLengths = false
                     alignmentVersion += 1
                     renderedAlignment = .empty
                     displayedRows = []

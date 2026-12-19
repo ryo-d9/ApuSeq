@@ -546,6 +546,7 @@ private struct RootView: View {
             namesChecksum: model.renderedAlignment.namesChecksum,
             sequenceChecksum: model.renderedAlignment.sequenceChecksum,
             alignmentLength: displayAlignment.length,
+            maintainsRowLengths: model.maintainsRowLengths,
             identityByColumn: model.renderedAlignment.identityByColumn,
             majorityResidueByColumn: model.renderedAlignment.majorityResidueByColumn,
             backgroundMode: backgroundMode,
@@ -850,7 +851,9 @@ private struct RootView: View {
             changedRows: change.changedRows,
             editedRanges: change.editedRanges,
             alignmentLength: change.alignmentLength,
-            to: model.alignment
+            to: model.alignment,
+            textRows: change.textRows,
+            extendsToEnd: change.extendsToEnd
         ) else { return }
         // NSTextView owns character-level undo. The model follows immediately;
         // document serialization is coalesced separately for autosave.
@@ -911,7 +914,7 @@ private struct RootView: View {
         ) else { return }
 
         var rows = model.alignment.rows
-        let newLength = max(model.alignment.length, 1)
+        let newLength = model.maintainsRowLengths ? max(model.alignment.length, 1) : 1
         rows.append(AlignmentRow(name: name, sequence: String(repeating: "-", count: newLength)))
         applyDocumentRows(rows, undoActionName: AppStrings.addSequenceTitle)
     }
@@ -1328,11 +1331,23 @@ private struct RootView: View {
 
     private func applyDocumentRows(_ rows: [AlignmentRow], undoActionName: String) {
         let alignment = AlignmentParser.normalize(rows: rows, format: preferredFormatForNamedSequenceEditing)
+        let hasEqualLengths = rows.allSatisfy { $0.sequence.utf16.count == alignment.length }
+        guard alignment.format != .clustal || hasEqualLengths else {
+            NSSound.beep()
+            return
+        }
         let newText = rebuildAlignment(fromRows: alignment.rows)
-        cancelPendingDocumentSerialization()
+        flushPendingDocumentSerialization()
         let currentText = document.rawText
         guard currentText != newText else { return }
-        registerRawTextUndo(from: newText, to: currentText, actionName: undoActionName)
+        let maintainsRowLengths = model.maintainsRowLengths && hasEqualLengths
+        registerRawTextUndo(
+            from: newText,
+            to: currentText,
+            maintaining: maintainsRowLengths,
+            actionName: undoActionName
+        )
+        model.maintainsRowLengths = maintainsRowLengths
         model.applyAlignment(
             alignment,
             fontSize: alignmentFontSize,
@@ -1345,13 +1360,19 @@ private struct RootView: View {
         document.rawText = newText
     }
 
-    private func registerRawTextUndo(from currentText: String, to restoredText: String, actionName: String) {
+    private func registerRawTextUndo(
+        from currentText: String,
+        to restoredText: String,
+        maintaining newPolicy: Bool,
+        actionName: String
+    ) {
         guard let undoManager else { return }
         Self.registerRawTextUndo(
             on: undoManager,
             document: document,
-            from: currentText,
-            to: restoredText,
+            model: model,
+            from: (currentText, newPolicy),
+            to: (restoredText, model.maintainsRowLengths),
             actionName: actionName
         )
     }
@@ -1359,19 +1380,22 @@ private struct RootView: View {
     private static func registerRawTextUndo(
         on undoManager: UndoManager,
         document: ApuSeqDocument,
-        from currentText: String,
-        to restoredText: String,
+        model: AlignmentViewModel,
+        from current: (text: String, maintainsRowLengths: Bool),
+        to restored: (text: String, maintainsRowLengths: Bool),
         actionName: String
     ) {
         undoManager.registerUndo(withTarget: document) { document in
             registerRawTextUndo(
                 on: undoManager,
                 document: document,
-                from: restoredText,
-                to: currentText,
+                model: model,
+                from: restored,
+                to: current,
                 actionName: actionName
             )
-            document.rawText = restoredText
+            model.restoredRowLengthPolicy = restored.maintainsRowLengths
+            document.rawText = restored.text
         }
         undoManager.setActionName(actionName)
     }

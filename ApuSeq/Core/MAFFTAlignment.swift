@@ -249,7 +249,9 @@ enum AlignmentRangeRealigner {
         return try fragments.map { fragment in
             let selectedSequence: String
             if degapped(fragment.selected).isEmpty {
-                selectedSequence = String(repeating: "-", count: alignedLength)
+                selectedSequence = fragment.selected.utf16.count < columnRange.count && fragment.suffix.isEmpty
+                    ? fragment.selected
+                    : String(repeating: "-", count: alignedLength)
             } else {
                 guard let aligned = alignedByID[fragment.rowID] else {
                     throw AlignmentRangeRealignmentError.missingAlignedRow

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 @testable import ApuSeq
 
 struct ApuSeqTests {
-    @Test func parsesFASTANormalizesRowsAndInfersNucleotideKind() throws {
+    @Test func parsesFASTAPreservingRowLengthsAndInfersNucleotideKind() throws {
         let text = """
         >Beta
         AC
@@ -20,7 +20,7 @@ struct ApuSeqTests {
         #expect(alignment.length == 4)
         #expect(alignment.sequenceKind == .nucleotide)
         #expect(alignment.rows.map { $0.name } == ["Beta", "Alpha"])
-        #expect(alignment.rows.map { $0.sequence } == ["ACGT", "AC--"])
+        #expect(alignment.rows.map { $0.sequence } == ["ACGT", "AC"])
     }
 
     @Test func parsesFASTAWithSemicolonCommentsAndWhitespaceInSequenceLines() throws {
@@ -30,7 +30,7 @@ struct ApuSeqTests {
 
         #expect(alignment.format == .fasta)
         #expect(alignment.rows.map { $0.name } == ["Beta", "Alpha"])
-        #expect(alignment.rows.map { $0.sequence } == ["ACGT", "AC--"])
+        #expect(alignment.rows.map { $0.sequence } == ["ACGT", "AC"])
     }
 
     @Test func parsesFASTANormalizingSequenceTextToASCIICells() throws {
@@ -740,7 +740,7 @@ struct ApuSeqTests {
         #expect(result.changedColumns == 1..<2)
     }
 
-    @Test func incrementalTextEditPadsUnchangedRowsWhenAlignmentGrows() throws {
+    @Test func incrementalTextEditPreservesUnchangedRowsWhenAlignmentGrows() throws {
         let alignment = AlignmentParser.normalize(
             rows: [
                 AlignmentRow(name: "A", sequence: "ACGT"),
@@ -760,16 +760,90 @@ struct ApuSeqTests {
             )
         )
 
-        #expect(result.alignment.rows.map(\.sequence) == ["ACGTA", "A-GT-"])
+        #expect(result.alignment.rows.map(\.sequence) == ["ACGTA", "A-GT"])
         #expect(result.alignment.rows.map(\.id) == alignment.rows.map(\.id))
         #expect(result.changedColumns == 4..<5)
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func textViewExtendsOnlyRowsRequiredByEditingPolicy(maintainsRowLengths: Bool) {
+        let textView = AlignmentViewportSequenceTextView(frame: .zero)
+        textView.maintainsRowLengths = maintainsRowLengths
+        textView.replaceAlignmentText("ACGT\nA-GT\n")
+        textView.alignmentLength = 4
+
+        textView.applyAlignmentReplacement("T", to: [NSRange(location: 1, length: 0)])
+
+        #expect(textView.string == (maintainsRowLengths ? "ATCGT\nA-GT-\n" : "ATCGT\nA-GT\n"))
+        #expect(textView.alignmentLength == 5)
+    }
+
+    @MainActor
+    @Test(arguments: [
+        (true, 1, "T", "ATC-\nACGT\n"),
+        (true, 1, "TTT", "ATTTC\nACGT-\n"),
+        (true, 4, "-", "AC---\nACGT-\n"),
+        (false, 1, "T", "ATC--\nACGT\n")
+    ])
+    func insertionReusesOnlyUntouchedTrailingGaps(
+        maintainsRowLengths: Bool,
+        column: Int,
+        replacement: String,
+        expectedText: String
+    ) {
+        let textView = AlignmentViewportSequenceTextView(frame: .zero)
+        textView.maintainsRowLengths = maintainsRowLengths
+        textView.replaceAlignmentText("AC--\nACGT\n")
+        textView.alignmentLength = 4
+
+        textView.applyAlignmentReplacement(replacement, to: [NSRange(location: column, length: 0)])
+
+        #expect(textView.string == expectedText)
+    }
+
+    @MainActor
+    @Test func editingLaterVariableLengthRowUsesItsActualOffset() {
+        let textView = AlignmentViewportSequenceTextView(frame: .zero)
+        textView.replaceAlignmentText("ACGT\nA\nAC--\n")
+        textView.alignmentLength = 4
+
+        textView.applyAlignmentReplacement("G", to: [NSRange(location: 8, length: 1)])
+
+        #expect(textView.string == "ACGT\nA\nAG--\n")
+        let changes = textView.editedRowChanges(for: textView.consumeEditedRanges())
+        #expect(changes.map(\.rowIndex) == [2])
+        #expect(changes.map(\.sequence) == ["AG--"])
+    }
+
+    @Test func trimmedFASTARoundTripsWithoutRestoringGaps() throws {
+        let input = try AlignmentParser.parse(">Long\nACGT\n>Short\nAC--\n")
+        let rows = try #require(AlignmentColumnEditor.trimmingTrailingGaps(from: input.rows))
+        let saved = AlignmentSerializer.serialize(rows: rows, preferredFormat: .fasta)
+        let reopened = try AlignmentParser.parse(saved)
+
+        #expect(saved == ">Long\nACGT\n>Short\nAC\n")
+        #expect(reopened.rows.map(\.sequence) == ["ACGT", "AC"])
+        #expect(reopened.length == 4)
+    }
+
+    @Test func selectionSummaryUsesActualRowLengths() {
+        let summary = AlignmentTextViewport.Coordinator.selectionSummary(
+            for: [NSRange(location: 1, length: 8)],
+            textRows: AlignmentTextRows(text: "ACGT\nA\nTGCA\n"),
+            currentRowIndex: 1
+        )
+
+        #expect(summary.residueCount == 6)
+        #expect(summary.sequenceCount == 3)
+        #expect(summary.startPosition == 1)
+        #expect(summary.endPosition == 4)
     }
 
     @Test func selectionSummaryCountsResiduesWithoutCountingLineBreaks() {
         let summary = AlignmentTextViewport.Coordinator.selectionSummary(
             for: [NSRange(location: 1, length: 10)],
-            alignmentLength: 4,
-            textLength: 15,
+            textRows: AlignmentTextRows(lengths: [4, 4, 4]),
             currentRowIndex: 1
         )
 
@@ -787,8 +861,7 @@ struct ApuSeqTests {
                 NSRange(location: 2, length: 2),
                 NSRange(location: 5, length: 4)
             ],
-            alignmentLength: 4,
-            textLength: 10,
+            textRows: AlignmentTextRows(lengths: [4, 4]),
             currentRowIndex: 0
         )
 

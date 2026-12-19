@@ -9,6 +9,62 @@ nonisolated struct AlignmentData: Sendable {
     nonisolated static let empty = AlignmentData(format: .plainText, rows: [], length: 0, sequenceKind: .nucleotide)
 }
 
+// TextKit offsets count UTF-16 units, including one newline after each row.
+nonisolated struct AlignmentTextRows: Sendable {
+    let ranges: [NSRange]
+    let textLength: Int
+
+    init(lengths: [Int]) {
+        var start = 0
+        ranges = lengths.map { length in
+            defer { start += length + 1 }
+            return NSRange(location: start, length: length)
+        }
+        textLength = start
+    }
+
+    init(text: String) {
+        var lengths = text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.utf16.count }
+        if let last = lengths.last, last == 0 { lengths.removeLast() }
+        self.init(lengths: lengths)
+    }
+
+    func position(at offset: Int) -> (row: Int, column: Int)? {
+        guard offset >= 0, offset <= textLength, !ranges.isEmpty else { return nil }
+        var lower = 0
+        var upper = ranges.count
+        while lower + 1 < upper {
+            let middle = lower + (upper - lower) / 2
+            if ranges[middle].location <= offset {
+                lower = middle
+            } else {
+                upper = middle
+            }
+        }
+        let range = ranges[lower]
+        return (lower, min(offset - range.location, range.length))
+    }
+
+    func range(row: Int, column: Int, length: Int = 0) -> NSRange? {
+        guard ranges.indices.contains(row), column >= 0 else { return nil }
+        let rowRange = ranges[row]
+        let start = min(column, rowRange.length)
+        return NSRange(location: rowRange.location + start, length: min(length, rowRange.length - start))
+    }
+
+    func forEachIntersection(in selection: NSRange, _ body: (Int, Range<Int>) -> Void) {
+        guard selection.length > 0, let start = position(at: selection.location) else { return }
+        let end = selection.location + min(selection.length, textLength - selection.location)
+        for row in start.row..<ranges.count {
+            let range = ranges[row]
+            guard range.location < end else { break }
+            let lower = max(selection.location - range.location, 0)
+            let upper = min(end - range.location, range.length)
+            if lower < upper { body(row, lower..<upper) }
+        }
+    }
+}
+
 nonisolated struct AlignmentRowID: Hashable, Sendable {
     nonisolated let rawValue: UInt64
 
@@ -61,40 +117,24 @@ enum AlignmentTextEditor {
         changedRows: [AlignmentTextRowChange],
         editedRanges: [NSRange],
         alignmentLength: Int,
-        to alignment: AlignmentData
+        to alignment: AlignmentData,
+        textRows: AlignmentTextRows? = nil,
+        extendsToEnd: Bool = false
     ) -> AlignmentTextEditResult? {
         guard alignmentLength >= 0, !changedRows.isEmpty else { return nil }
         var rows = alignment.rows
-        var changedRowIndices = Set<Int>()
-
         for change in changedRows {
             guard rows.indices.contains(change.rowIndex) else { return nil }
-            guard (change.sequence as NSString).length == alignmentLength else { return nil }
             let row = rows[change.rowIndex]
-            rows[change.rowIndex] = AlignmentRow(
-                id: row.id,
-                name: row.name,
-                sequence: change.sequence
-            )
-            changedRowIndices.insert(change.rowIndex)
-        }
-
-        if alignment.length != alignmentLength {
-            for index in rows.indices where !changedRowIndices.contains(index) {
-                let row = rows[index]
-                let sequence = row.sequence.padding(
-                    toLength: alignmentLength,
-                    withPad: "-",
-                    startingAt: 0
-                )
-                rows[index] = AlignmentRow(id: row.id, name: row.name, sequence: sequence)
-            }
+            rows[change.rowIndex] = AlignmentRow(id: row.id, name: row.name, sequence: change.sequence)
         }
 
         let changedColumns = changedColumnRange(
             editedRanges: editedRanges,
+            textRows: textRows ?? AlignmentTextRows(lengths: rows.map { $0.sequence.utf16.count }),
             oldLength: alignment.length,
-            newLength: alignmentLength
+            newLength: alignmentLength,
+            extendsToEnd: extendsToEnd
         )
         let editedAlignment = AlignmentData(
             format: alignment.format,
@@ -112,70 +152,41 @@ enum AlignmentTextEditor {
         to alignment: AlignmentData
     ) -> AlignmentTextEditResult? {
         guard alignmentLength >= 0 else { return nil }
-        let rowCount = alignment.rows.count
-        guard rowCount > 0 else { return nil }
-
-        let text = text as NSString
-        let stride = alignmentLength + 1
-        let expectedLength = rowCount * stride
-        guard text.length == expectedLength else { return nil }
-
-        let changedRows: Set<Int>
-        if editedRanges.isEmpty {
-            changedRows = Set(alignment.rows.indices)
-        } else {
-            changedRows = Set(editedRanges.compactMap { range in
-                guard range.location >= 0, range.location < expectedLength else { return nil }
-                return min(range.location / stride, rowCount - 1)
-            })
-        }
-        guard !changedRows.isEmpty else { return nil }
-
-        var rows = alignment.rows
-        for rowIndex in changedRows {
-            let sequenceRange = NSRange(location: rowIndex * stride, length: alignmentLength)
-            rows[rowIndex] = AlignmentRow(
-                id: rows[rowIndex].id,
-                name: rows[rowIndex].name,
-                sequence: text.substring(with: sequenceRange)
-            )
-        }
-
-        let changedColumns = changedColumnRange(
+        let textRows = AlignmentTextRows(text: text)
+        guard textRows.ranges.count == alignment.rows.count else { return nil }
+        let rowIndices = editedRanges.isEmpty
+            ? Set(alignment.rows.indices)
+            : Set(editedRanges.compactMap { textRows.position(at: $0.location)?.row })
+        let source = text as NSString
+        return apply(
+            changedRows: rowIndices.map { index in
+                AlignmentTextRowChange(rowIndex: index, sequence: source.substring(with: textRows.ranges[index]))
+            },
             editedRanges: editedRanges,
-            oldLength: alignment.length,
-            newLength: alignmentLength
+            alignmentLength: alignmentLength,
+            to: alignment,
+            textRows: textRows
         )
-        let editedAlignment = AlignmentData(
-            format: alignment.format,
-            rows: rows,
-            length: alignmentLength,
-            sequenceKind: AlignmentParser.inferSequenceKind(from: rows)
-        )
-        return AlignmentTextEditResult(alignment: editedAlignment, changedColumns: changedColumns)
     }
 
     nonisolated private static func changedColumnRange(
         editedRanges: [NSRange],
+        textRows: AlignmentTextRows,
         oldLength: Int,
-        newLength: Int
+        newLength: Int,
+        extendsToEnd: Bool
     ) -> Range<Int> {
         guard newLength > 0 else { return 0..<0 }
-        guard !editedRanges.isEmpty else { return 0..<newLength }
-
-        let stride = newLength + 1
-        let firstChangedColumn = editedRanges.reduce(newLength) { partialResult, range in
-            min(partialResult, min(range.location % stride, newLength - 1))
+        var lower = newLength
+        var upper = 0
+        for range in editedRanges {
+            guard let position = textRows.position(at: range.location) else { continue }
+            let column = min(position.column, newLength - 1)
+            lower = min(lower, column)
+            upper = max(upper, column + max(range.length, 1))
         }
-        if oldLength != newLength {
-            return firstChangedColumn..<newLength
-        }
-
-        let lastChangedColumn = editedRanges.reduce(firstChangedColumn) { partialResult, range in
-            let start = min(range.location % stride, newLength - 1)
-            return max(partialResult, min(start + max(range.length, 1), newLength))
-        }
-        return firstChangedColumn..<max(firstChangedColumn + 1, lastChangedColumn)
+        guard lower < newLength else { return 0..<newLength }
+        return lower..<(extendsToEnd || oldLength != newLength ? newLength : min(upper, newLength))
     }
 }
 
@@ -420,9 +431,7 @@ enum AlignmentParser {
         let maxLength = rows.map { ($0.sequence as NSString).length }.max() ?? 0
         let normalizedRows = rows.enumerated().map { index, row in
             let cleanName = row.name.isEmpty ? "Sequence \(index + 1)" : row.name
-            let paddingCount = maxLength - (row.sequence as NSString).length
-            let padding = String(repeating: "-", count: max(paddingCount, 0))
-            return AlignmentRow(id: row.id, name: cleanName, sequence: row.sequence + padding)
+            return AlignmentRow(id: row.id, name: cleanName, sequence: row.sequence)
         }
         return AlignmentData(
             format: format,
@@ -534,27 +543,17 @@ enum AlignmentSelectionExporter {
         let textLength = text.length
         guard textLength > 0 else { return nil }
 
-        let lineSpan = alignmentLength + 1
+        let textRows = AlignmentTextRows(text: text as String)
         var selectedColumnsByRow: [Int: Set<Int>] = [:]
         for range in selectedRanges {
-            guard range.location != NSNotFound, range.length > 0 else { continue }
-            let upperBound = min(NSMaxRange(range), textLength)
-            guard range.location < upperBound else { continue }
-
-            var location = max(range.location, 0)
-            while location < upperBound {
-                let row = location / lineSpan
-                let column = location % lineSpan
-                if column < alignmentLength, row >= 0 {
-                    selectedColumnsByRow[row, default: []].insert(column)
-                }
-                location += 1
+            textRows.forEachIntersection(in: range) { row, columns in
+                selectedColumnsByRow[row, default: []].formUnion(columns)
             }
         }
 
         let rows = selectedColumnsByRow.keys.sorted().compactMap { row -> AlignmentRow? in
             guard row >= 0 else { return nil }
-            let rowStart = row * lineSpan
+            let rowStart = textRows.ranges[row].location
             guard rowStart < textLength else { return nil }
             let selectedColumns = selectedColumnsByRow[row, default: []].sorted()
             guard !selectedColumns.isEmpty else { return nil }
@@ -635,20 +634,21 @@ enum AlignmentColumnEditor {
 
         let maxLength = editedSequences.map { ($0 as NSString).length }.max() ?? 0
         let paddedSequences = editedSequences.map { sequence in
-            let paddingCount = maxLength - (sequence as NSString).length
+            let paddingCount = maxLength - sequence.utf16.count
             return sequence + String(repeating: "-", count: max(paddingCount, 0))
         }
         return (paddedSequences, maxLength)
     }
 
-    nonisolated static func insertingGapColumn(in rows: [AlignmentRow], column: Int) -> [AlignmentRow]? {
+    nonisolated static func insertingGapColumn(in rows: [AlignmentRow], column: Int, maintainsRowLengths: Bool = false) -> [AlignmentRow]? {
         guard !rows.isEmpty else { return nil }
         let maxLength = rows.map { ($0.sequence as NSString).length }.max() ?? 0
         guard column >= 0, column <= maxLength else { return nil }
 
         return rows.map { row in
             var sequence = row.sequence
-            let paddingCount = maxLength - (sequence as NSString).length
+            guard maintainsRowLengths || column <= sequence.utf16.count else { return row }
+            let paddingCount = maintainsRowLengths ? maxLength - sequence.utf16.count : 0
             if paddingCount > 0 {
                 sequence += String(repeating: "-", count: paddingCount)
             }

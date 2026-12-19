@@ -26,6 +26,9 @@ final class AlignmentViewportSequenceTextView: NSTextView {
     private var pendingEditedRanges: [NSRange] = []
 
     var alignmentLength = 0
+    var maintainsRowLengths = false
+    private(set) var textRows = AlignmentTextRows(lengths: [])
+    private(set) var editedRowLengthsChanged = false
     private var identityByColumn: [Float] = []
     private var majorityResidueByColumn: [UInt8] = []
     private var backgroundMode: AlignmentBackgroundMode = .residue
@@ -35,6 +38,7 @@ final class AlignmentViewportSequenceTextView: NSTextView {
 
     func replaceAlignmentText(_ text: String) {
         guard let textStorage else { return }
+        textRows = AlignmentTextRows(text: text)
         let font = font ?? NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         textStorage.beginEditing()
         textStorage.replaceCharacters(
@@ -53,7 +57,7 @@ final class AlignmentViewportSequenceTextView: NSTextView {
 
     func applyAlignmentReplacement(_ replacement: String, to ranges: [NSRange]) {
         guard let textStorage else { return }
-        guard !ranges.isEmpty, alignmentLength > 0 else { return }
+        guard !ranges.isEmpty else { return }
         guard AlignmentSequenceInput.isValidEditingReplacement(replacement) else {
             NSSound.beep()
             return
@@ -61,11 +65,7 @@ final class AlignmentViewportSequenceTextView: NSTextView {
 
         let previousSelection = captureSelectionState()
         let oldLength = alignmentLength
-        let oldLineSpan = oldLength + 1
-        guard oldLineSpan > 1, textStorage.length.isMultiple(of: oldLineSpan) else { return }
-        let rowCount = textStorage.length / oldLineSpan
-        guard rowCount > 0 else { return }
-        let edits = normalizedEdits(from: ranges, rowCount: rowCount)
+        let edits = normalizedEdits(from: ranges)
         guard !edits.isEmpty else { return }
 
         let replacementLength = (replacement as NSString).length
@@ -73,7 +73,7 @@ final class AlignmentViewportSequenceTextView: NSTextView {
         var editedSequences: [Int: String] = [:]
         let editsByRow = Dictionary(grouping: edits, by: \.row)
         for (row, rowEdits) in editsByRow {
-            let sequenceRange = NSRange(location: row * oldLineSpan, length: oldLength)
+            let sequenceRange = textRows.ranges[row]
             let sequence = NSMutableString(string: sourceText.substring(with: sequenceRange))
             for edit in rowEdits.sorted(by: { $0.column > $1.column }) {
                 sequence.replaceCharacters(
@@ -81,49 +81,54 @@ final class AlignmentViewportSequenceTextView: NSTextView {
                     with: replacement
                 )
             }
+            if maintainsRowLengths, sequence.length > oldLength {
+                // Reuse only gaps in the untouched suffix so a pasted gap is kept.
+                let lastEditedColumn = rowEdits.map { $0.column + $0.length }.max() ?? 0
+                let availableSuffix = sequenceRange.length - lastEditedColumn
+                let maximumRemoval = min(sequence.length - oldLength, availableSuffix)
+                var removalCount = 0
+                while removalCount < maximumRemoval,
+                      sequence.character(at: sequence.length - removalCount - 1) == 45 {
+                    removalCount += 1
+                }
+                if removalCount > 0 {
+                    sequence.deleteCharacters(in: NSRange(
+                        location: sequence.length - removalCount,
+                        length: removalCount
+                    ))
+                }
+            }
             editedSequences[row] = sequence as String
         }
 
-        let newLength = max(oldLength, editedSequences.values.map { ($0 as NSString).length }.max() ?? oldLength)
-        let newLineSpan = newLength + 1
+        let editedLength = editedSequences.values.map { $0.utf16.count }.max() ?? 0
+        let targetLength = max(oldLength, editedLength)
+        let affectedRows = maintainsRowLengths && targetLength > oldLength
+            ? Array(textRows.ranges.indices)
+            : editedSequences.keys.sorted()
         var patches: [TextPatch] = []
-        for row in 0..<rowCount {
-            let oldLineStart = row * oldLineSpan
-            let newLineStart = row * newLineSpan
-            if let editedSequence = editedSequences[row] {
-                let oldSequence = sourceText.substring(
-                    with: NSRange(location: oldLineStart, length: oldLength)
-                )
-                let newSequence = editedSequence.padding(
-                    toLength: newLength,
-                    withPad: "-",
-                    startingAt: 0
-                )
-                if let patch = textPatch(
-                    from: oldSequence,
-                    to: newSequence,
-                    oldLineStart: oldLineStart,
-                    newLineStart: newLineStart
-                ) {
-                    patches.append(patch)
-                }
-            } else if newLength > oldLength {
-                patches.append(
-                    TextPatch(
-                        oldRange: NSRange(location: oldLineStart + oldLength, length: 0),
-                        newRange: NSRange(location: newLineStart + oldLength, length: newLength - oldLength),
-                        oldText: "",
-                        newText: String(repeating: "-", count: newLength - oldLength)
-                    )
-                )
+        var offsetChange = 0
+        for row in affectedRows {
+            let range = textRows.ranges[row]
+            let oldSequence = sourceText.substring(with: range)
+            var newSequence = editedSequences[row] ?? oldSequence
+            if maintainsRowLengths {
+                newSequence += String(repeating: "-", count: targetLength - newSequence.utf16.count)
+            }
+            if let patch = textPatch(
+                from: oldSequence,
+                to: newSequence,
+                oldLineStart: range.location,
+                newLineStart: range.location + offsetChange
+            ) {
+                patches.append(patch)
+                offsetChange += patch.newRange.length - patch.oldRange.length
             }
         }
         guard !patches.isEmpty else { return }
         apply(patches, direction: .forward)
-        alignmentLength = newLength
-        let newSelections = edits.map { edit in
-            let location = (edit.row * newLineSpan) + min(edit.column + replacementLength, newLength)
-            return NSRange(location: location, length: 0)
+        let newSelections = edits.compactMap { edit in
+            textRows.range(row: edit.row, column: edit.column + replacementLength)
         }
         setSelectedRanges(
             newSelections.map(NSValue.init(range:)),
@@ -166,6 +171,22 @@ final class AlignmentViewportSequenceTextView: NSTextView {
 
     private func apply(_ patches: [TextPatch], direction: PatchDirection) {
         guard let textStorage else { return }
+        let changes = patches.compactMap { patch -> (row: Int, delta: Int)? in
+            let delta = patch.newRange.length - patch.oldRange.length
+            guard delta != 0 else { return nil }
+            let source = direction == .forward ? patch.oldRange : patch.newRange
+            guard let row = textRows.position(at: source.location)?.row else { return nil }
+            return (row, direction == .forward ? delta : -delta)
+        }
+        editedRowLengthsChanged = !changes.isEmpty
+        if editedRowLengthsChanged {
+            var lengths = textRows.ranges.map(\.length)
+            for change in changes {
+                lengths[change.row] += change.delta
+            }
+            textRows = AlignmentTextRows(lengths: lengths)
+            alignmentLength = lengths.max() ?? 0
+        }
         textStorage.beginEditing()
         for patch in patches.reversed() {
             switch direction {
@@ -191,20 +212,13 @@ final class AlignmentViewportSequenceTextView: NSTextView {
 
     func editedRowChanges(for editedRanges: [NSRange]) -> [AlignmentTextRowChange] {
         guard let textStorage, alignmentLength >= 0 else { return [] }
-        let lineSpan = alignmentLength + 1
-        guard lineSpan > 0, textStorage.length.isMultiple(of: lineSpan) else { return [] }
-        let rowCount = textStorage.length / lineSpan
-        let rowIndices = Set(editedRanges.compactMap { range -> Int? in
-            guard range.location != NSNotFound, range.location >= 0 else { return nil }
-            let row = min(range.location / lineSpan, max(rowCount - 1, 0))
-            return rowCount > 0 ? row : nil
-        })
+        let rowIndices = Set(editedRanges.compactMap { textRows.position(at: $0.location)?.row })
         let text = textStorage.string as NSString
         return rowIndices.sorted().map { row in
             AlignmentTextRowChange(
                 rowIndex: row,
                 sequence: text.substring(
-                    with: NSRange(location: row * lineSpan, length: alignmentLength)
+                    with: textRows.ranges[row]
                 )
             )
         }
@@ -323,31 +337,17 @@ final class AlignmentViewportSequenceTextView: NSTextView {
         return length
     }
 
-    private func normalizedEdits(from ranges: [NSRange], rowCount: Int) -> [AlignmentColumnEditor.RowEdit] {
-        let lineSpan = alignmentLength + 1
-        return ranges.compactMap { range in
-            guard range.location >= 0 else { return nil }
-            let row = range.location / lineSpan
-            let column = range.location % lineSpan
-            guard row >= 0, row < rowCount, column <= alignmentLength else { return nil }
-            guard column < alignmentLength || range.length == 0 else { return nil }
-            let length = min(max(range.length, 0), alignmentLength - column)
-            return AlignmentColumnEditor.RowEdit(row: row, column: column, length: length, replacement: "")
+    private func normalizedEdits(from ranges: [NSRange]) -> [AlignmentColumnEditor.RowEdit] {
+        ranges.compactMap { range in
+            guard let position = textRows.position(at: range.location) else { return nil }
+            let length = min(range.length, textRows.ranges[position.row].length - position.column)
+            return AlignmentColumnEditor.RowEdit(
+                row: position.row,
+                column: position.column,
+                length: length,
+                replacement: ""
+            )
         }
-    }
-
-    private func sequenceLines() -> [String] {
-        var lines = string
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map(String.init)
-        if lines.last == "" {
-            lines.removeLast()
-        }
-        return lines
-    }
-
-    private func currentSequenceLineLength() -> Int {
-        sequenceLines().map { ($0 as NSString).length }.max() ?? 0
     }
 
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
@@ -383,27 +383,22 @@ final class AlignmentViewportSequenceTextView: NSTextView {
 
     @objc func insertGapColumn(_ sender: Any?) {
         guard isEditable else { return }
-        guard textStorage != nil else { return }
-        let lines = sequenceLines()
+        guard let textStorage else { return }
+        let text = textStorage.string as NSString
+        let lines = textRows.ranges.map { text.substring(with: $0) }
         guard !lines.isEmpty, alignmentLength > 0 else {
             NSSound.beep()
             return
         }
 
-        let selection = selectedRange()
-        let lineSpan = alignmentLength + 1
-        let row = selection.location / lineSpan
-        let column = selection.location % lineSpan
-        guard row >= 0, row < lines.count, column <= alignmentLength else {
-            NSSound.beep()
-            return
-        }
+        guard let position = textRows.position(at: selectedRange().location) else { return }
+        let (row, column) = position
 
         let previousSelection = captureSelectionState()
         let rows = lines.enumerated().map { index, sequence in
             AlignmentRow(name: "Row \(index + 1)", sequence: sequence)
         }
-        guard let editedRows = AlignmentColumnEditor.insertingGapColumn(in: rows, column: column) else {
+        guard let editedRows = AlignmentColumnEditor.insertingGapColumn(in: rows, column: column, maintainsRowLengths: maintainsRowLengths) else {
             NSSound.beep()
             return
         }
@@ -412,9 +407,9 @@ final class AlignmentViewportSequenceTextView: NSTextView {
         let patches = textPatches(from: lines, to: editedSequences)
         guard !patches.isEmpty else { return }
         apply(patches, direction: .forward)
-        alignmentLength += 1
-        let nextLocation = row * (alignmentLength + 1) + min(column + 1, alignmentLength)
-        setSelectedRange(NSRange(location: nextLocation, length: 0))
+        if let selection = textRows.range(row: row, column: column + 1) {
+            setSelectedRange(selection)
+        }
         columnSelectionRanges = []
         columnSelectionAnchor = nil
         let nextSelection = captureSelectionState()
@@ -500,9 +495,7 @@ final class AlignmentViewportSequenceTextView: NSTextView {
         referenceSequenceForBackground: String?,
         identityColorThreshold: Double
     ) {
-        let effectiveAlignmentLength = isEditable
-            ? max(alignmentLength, currentSequenceLineLength())
-            : alignmentLength
+        let effectiveAlignmentLength = alignmentLength
         let needsRedraw =
             self.alignmentLength != effectiveAlignmentLength ||
             self.identityByColumn.count != identityByColumn.count ||
@@ -531,22 +524,21 @@ final class AlignmentViewportSequenceTextView: NSTextView {
         let charWidth = max(("M" as NSString).size(withAttributes: [.font: font]).width, 1)
         let lineHeight = alignmentLineHeight(for: font)
         let inset = textContainerInset
-        let lineSpan = alignmentLength + 1
         let text = string as NSString
-        let textLength = text.length
-        guard textLength > 0 else { return }
+        guard !textRows.ranges.isEmpty else { return }
 
         let visibleMinY = max(rect.minY - inset.height, 0)
         let visibleMaxY = max(rect.maxY - inset.height, 0)
         let firstRow = max(Int(floor(visibleMinY / lineHeight)), 0)
-        let lastRow = min(Int(ceil(visibleMaxY / lineHeight)), max(textLength / lineSpan, 0))
+        let lastRow = min(Int(ceil(visibleMaxY / lineHeight)), textRows.ranges.count - 1)
         let firstColumn = max(Int(floor((rect.minX - inset.width) / charWidth)), 0)
         let lastColumn = min(Int(ceil((rect.maxX - inset.width) / charWidth)), alignmentLength - 1)
         guard firstRow <= lastRow, firstColumn <= lastColumn else { return }
 
         for row in firstRow...lastRow {
-            let rowStart = row * lineSpan
-            guard rowStart < textLength else { continue }
+            let rowRange = textRows.ranges[row]
+            let rowEndColumn = min(lastColumn, rowRange.length - 1)
+            guard firstColumn <= rowEndColumn else { continue }
             var runStart: Int?
             var runColor: NSColor?
 
@@ -562,9 +554,8 @@ final class AlignmentViewportSequenceTextView: NSTextView {
                 runRect.fill()
             }
 
-            for column in firstColumn...lastColumn {
-                guard rowStart + column < textLength else { break }
-                guard let color = backgroundColor(in: text, at: rowStart + column, column: column) else {
+            for column in firstColumn...rowEndColumn {
+                guard let color = backgroundColor(in: text, at: rowRange.location + column, column: column) else {
                     flushRun(endColumn: column)
                     runStart = nil
                     runColor = nil
@@ -579,7 +570,7 @@ final class AlignmentViewportSequenceTextView: NSTextView {
                     runColor = color
                 }
             }
-            flushRun(endColumn: lastColumn + 1)
+            flushRun(endColumn: rowEndColumn + 1)
         }
     }
 
