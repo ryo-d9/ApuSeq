@@ -830,6 +830,45 @@ struct ApuSeqTests {
     }
 
     @MainActor
+    @Test func fastaEditsRejectStructuralPrefixesAtomically() {
+        let textView = AlignmentViewportSequenceTextView(frame: .zero)
+        textView.alignmentFormat = .fasta
+        let original = "ACGT\nA;GT\n"
+        textView.replaceAlignmentText(original)
+        textView.alignmentLength = 4
+
+        textView.applyAlignmentReplacement("", to: [
+            NSRange(location: 0, length: 1),
+            NSRange(location: 5, length: 1)
+        ])
+        #expect(textView.string == original)
+
+        textView.applyAlignmentReplacement(">header", to: [NSRange(location: 0, length: 0)])
+        #expect(textView.string == original)
+
+        textView.applyAlignmentReplacement(";>*?", to: [NSRange(location: 1, length: 1)])
+        #expect(textView.string == "A;>*?GT\nA;GT\n")
+    }
+
+    @MainActor
+    @Test func clustalEditsKeepRowsReadable() {
+        let textView = AlignmentViewportSequenceTextView(frame: .zero)
+        textView.alignmentFormat = .clustal
+        textView.replaceAlignmentText("ACGT\n")
+        textView.alignmentLength = 4
+
+        textView.applyAlignmentReplacement("#", to: [NSRange(location: 1, length: 1)])
+        textView.applyAlignmentReplacement("", to: [NSRange(location: 0, length: 4)])
+        #expect(textView.string == "ACGT\n")
+
+        textView.applyAlignmentReplacement(".?*-", to: [NSRange(location: 0, length: 4)])
+        let rows = [AlignmentRow(name: "Sequence1", sequence: ".?*-")]
+        let saved = AlignmentSerializer.serialize(rows: rows, preferredFormat: .clustal)
+        #expect(textView.string == ".?*-\n")
+        #expect((try? AlignmentParser.parse(saved).rows) == rows)
+    }
+
+    @MainActor
     @Test func editingLaterVariableLengthRowUsesItsActualOffset() {
         let textView = AlignmentViewportSequenceTextView(frame: .zero)
         textView.replaceAlignmentText("ACGT\nA\nAC--\n")
@@ -950,12 +989,12 @@ struct ApuSeqTests {
     }
 
     @Test func editingReplacementAllowsOnlyPrintableASCIICharacters() {
-        #expect(AlignmentSequenceInput.isValidEditingReplacement(""))
-        #expect(AlignmentSequenceInput.isValidEditingReplacement("ACGT-.*?"))
-        #expect(!AlignmentSequenceInput.isValidEditingReplacement("AC GT"))
-        #expect(!AlignmentSequenceInput.isValidEditingReplacement("AC\nGT"))
-        #expect(!AlignmentSequenceInput.isValidEditingReplacement("ＡCGT"))
-        #expect(!AlignmentSequenceInput.isValidEditingReplacement("ACGT😀"))
+        #expect(AlignmentSequenceInput.isValidEditingReplacement("", format: .fasta))
+        #expect(AlignmentSequenceInput.isValidEditingReplacement("ACGT-.*?", format: .fasta))
+        #expect(!AlignmentSequenceInput.isValidEditingReplacement("AC GT", format: .fasta))
+        #expect(!AlignmentSequenceInput.isValidEditingReplacement("AC\nGT", format: .fasta))
+        #expect(!AlignmentSequenceInput.isValidEditingReplacement("ＡCGT", format: .fasta))
+        #expect(!AlignmentSequenceInput.isValidEditingReplacement("ACGT😀", format: .fasta))
     }
 
     @Test func residueBackgroundColorAdaptsItsOpacityToAppearance() throws {

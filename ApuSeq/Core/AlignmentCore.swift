@@ -213,9 +213,26 @@ enum AlignmentParseError: LocalizedError {
 }
 
 enum AlignmentSequenceInput {
-    nonisolated static func isValidEditingReplacement(_ text: String) -> Bool {
-        text.unicodeScalars.allSatisfy { scalar in
-            scalar.value >= 33 && scalar.value <= 126
+    nonisolated static func isValidEditingReplacement(_ text: String, format: AlignmentFormat) -> Bool {
+        if format == .clustal {
+            return text.utf8.allSatisfy {
+                switch $0 {
+                case 65...90, 97...122, 45, 46, 42, 63: true // Letters, -, ., *, ?
+                default: false
+                }
+            }
+        }
+        return text.utf8.allSatisfy { (33...126).contains($0) }
+    }
+
+    nonisolated static func canStoreEditedRow(_ sequence: String, format: AlignmentFormat) -> Bool {
+        switch format {
+        case .fasta:
+            return sequence.utf8.first != 59 && sequence.utf8.first != 62 // ; and >
+        case .clustal:
+            return !sequence.isEmpty
+        case .plainText:
+            return true
         }
     }
 }
@@ -302,7 +319,7 @@ enum AlignmentParser {
             guard columns.count >= 2 else { continue }
             let name = String(columns[0])
             let chunk = sanitizedSequenceText(from: String(columns[1]))
-            guard isValidCLUSTALSequenceChunk(chunk) else { continue }
+            guard !chunk.isEmpty, AlignmentSequenceInput.isValidEditingReplacement(chunk, format: .clustal) else { continue }
 
             if blockRowIndex == names.count, names.count > 1, name == names[0] {
                 blockRowIndex = 0
@@ -391,22 +408,6 @@ enum AlignmentParser {
         }
 
         return output
-    }
-
-    nonisolated private static func isValidCLUSTALSequenceChunk(_ chunk: String) -> Bool {
-        var hasResidueOrGap = false
-        for scalar in chunk.unicodeScalars {
-            if isASCIILetter(scalar) || scalar == "-" || scalar == "." || scalar == "*" || scalar == "?" {
-                hasResidueOrGap = true
-                continue
-            }
-            return false
-        }
-        return hasResidueOrGap
-    }
-
-    nonisolated private static func isASCIILetter(_ scalar: UnicodeScalar) -> Bool {
-        (scalar.value >= 65 && scalar.value <= 90) || (scalar.value >= 97 && scalar.value <= 122)
     }
 
     nonisolated private static func parsePlainText(_ text: String) throws -> AlignmentData {

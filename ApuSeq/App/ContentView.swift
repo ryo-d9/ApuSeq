@@ -543,6 +543,7 @@ private struct RootView: View {
             sequenceChecksum: model.renderedAlignment.sequenceChecksum,
             alignmentLength: displayAlignment.length,
             maintainsRowLengths: model.maintainsRowLengths,
+            alignmentFormat: model.alignment.format,
             identityByColumn: model.renderedAlignment.identityByColumn,
             majorityResidueByColumn: model.renderedAlignment.majorityResidueByColumn,
             backgroundMode: backgroundMode,

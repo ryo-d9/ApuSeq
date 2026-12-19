@@ -23,6 +23,7 @@ struct AlignmentTextViewport: NSViewRepresentable {
     let sequenceChecksum: UInt64
     let alignmentLength: Int
     let maintainsRowLengths: Bool
+    let alignmentFormat: AlignmentFormat
     let identityByColumn: [Float]
     let majorityResidueByColumn: [UInt8]
     let backgroundMode: AlignmentBackgroundMode
@@ -232,6 +233,7 @@ struct AlignmentTextViewport: NSViewRepresentable {
         }
 
         containerView.sequenceTextView.maintainsRowLengths = maintainsRowLengths
+        containerView.sequenceTextView.alignmentFormat = alignmentFormat
         containerView.sequenceTextView.updateAlignmentDisplay(
             alignmentLength: alignmentLength,
             identityByColumn: identityByColumn,

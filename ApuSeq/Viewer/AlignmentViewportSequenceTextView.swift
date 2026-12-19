@@ -27,6 +27,7 @@ final class AlignmentViewportSequenceTextView: NSTextView {
 
     var alignmentLength = 0
     var maintainsRowLengths = false
+    var alignmentFormat: AlignmentFormat = .plainText
     private(set) var textRows = AlignmentTextRows(lengths: [])
     private(set) var editedRowLengthsChanged = false
     private var identityByColumn: [Float] = []
@@ -58,7 +59,7 @@ final class AlignmentViewportSequenceTextView: NSTextView {
     func applyAlignmentReplacement(_ replacement: String, to ranges: [NSRange]) {
         guard let textStorage else { return }
         guard !ranges.isEmpty else { return }
-        guard AlignmentSequenceInput.isValidEditingReplacement(replacement) else {
+        guard AlignmentSequenceInput.isValidEditingReplacement(replacement, format: alignmentFormat) else {
             NSSound.beep()
             return
         }
@@ -127,6 +128,10 @@ final class AlignmentViewportSequenceTextView: NSTextView {
                     } else {
                         newSequence += String(repeating: "-", count: lengthChange)
                     }
+                }
+                guard AlignmentSequenceInput.canStoreEditedRow(newSequence, format: alignmentFormat) else {
+                    NSSound.beep()
+                    return
                 }
                 patch = textPatch(
                     from: sourceText.substring(with: range),
