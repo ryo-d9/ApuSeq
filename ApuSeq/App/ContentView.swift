@@ -1296,7 +1296,8 @@ private struct RootView: View {
     private func applyDocumentRows(_ rows: [AlignmentRow], undoActionName: String) {
         let alignment = AlignmentParser.normalize(rows: rows, format: preferredFormatForNamedSequenceEditing)
         let hasEqualLengths = rows.allSatisfy { $0.sequence.utf16.count == alignment.length }
-        guard alignment.format != .clustal || hasEqualLengths else {
+        guard AlignmentSequenceInput.canStoreEditedRows(alignment.rows, format: alignment.format),
+              alignment.format != .clustal || hasEqualLengths else {
             NSSound.beep()
             return
         }

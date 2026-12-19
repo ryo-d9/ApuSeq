@@ -139,6 +139,45 @@ struct ApuSeqTests {
         #expect(alignment.rows.map { $0.sequence } == ["AC-GTT", "ACGGT-"])
     }
 
+    @Test func parsesCLUSTALSequenceNamesThatBeginWithHeaderPrefixes() throws {
+        let text = """
+        CLUSTAL W
+
+        CLUSTAL1    ACGT
+        MUSCLE1     A-GT
+
+        CLUSTAL1    TT
+        MUSCLE1     T-
+        """
+
+        let alignment = try AlignmentParser.parse(text)
+        #expect(alignment.rows.map(\.name) == ["CLUSTAL1", "MUSCLE1"])
+        #expect(alignment.rows.map(\.sequence) == ["ACGTTT", "A-GTT-"])
+    }
+
+    @Test func fastaColumnRemovalCannotCreateACommentRow() throws {
+        let alignment = try AlignmentParser.parse(">First\n-;AC\n>Second\n-TGC\n")
+        let editedRows = try #require(AlignmentColumnEditor.removingAllGapColumns(
+            from: alignment.rows,
+            length: alignment.length
+        ))
+
+        #expect(editedRows.map(\.sequence) == [";AC", "TGC"])
+        #expect(!AlignmentSequenceInput.canStoreEditedRows(editedRows, format: .fasta))
+    }
+
+    @Test func clustalRowValidationRejectsCommentsAndEmptyRows() {
+        #expect(!AlignmentSequenceInput.canStoreEditedRows(
+            [AlignmentRow(name: "#note", sequence: "ACGT")], format: .clustal
+        ))
+        #expect(!AlignmentSequenceInput.canStoreEditedRows(
+            [AlignmentRow(name: "Seq1", sequence: "")], format: .clustal
+        ))
+        #expect(AlignmentSequenceInput.canStoreEditedRows(
+            [AlignmentRow(name: "CLUSTAL1", sequence: "ACGT")], format: .clustal
+        ))
+    }
+
     @Test func rejectsCLUSTALHeaderWithoutSequenceRows() throws {
         #expect(throws: AlignmentParseError.unsupportedFormat) {
             try AlignmentParser.parse("CLUSTAL W\n\n        *:*:\n")

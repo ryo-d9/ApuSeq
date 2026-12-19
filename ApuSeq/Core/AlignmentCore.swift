@@ -235,6 +235,13 @@ enum AlignmentSequenceInput {
             return true
         }
     }
+
+    nonisolated static func canStoreEditedRows(_ rows: [AlignmentRow], format: AlignmentFormat) -> Bool {
+        rows.allSatisfy { row in
+            canStoreEditedRow(row.sequence, format: format)
+                && (format != .clustal || !row.name.hasPrefix("#"))
+        }
+    }
 }
 
 enum AlignmentParser {
@@ -296,16 +303,13 @@ enum AlignmentParser {
         var blockRowIndex = 0
         var hasSequenceRow = false
 
-        for rawLine in lines {
+        for rawLine in lines.dropFirst() {
             try Task.checkCancellation()
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else {
                 if hasSequenceRow {
                     blockRowIndex = 0
                 }
-                continue
-            }
-            if isCLUSTALHeader(line) {
                 continue
             }
             if isCLUSTALConsensusLine(line) {
