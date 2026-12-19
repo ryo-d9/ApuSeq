@@ -808,12 +808,38 @@ struct ApuSeqTests {
         #expect(result.changedColumns == 4..<5)
     }
 
+    @Test func rendererBuildsTextIndexInDisplayOrder() {
+        let alignment = AlignmentParser.normalize(
+            rows: [
+                AlignmentRow(name: "Long", sequence: "ACGT"),
+                AlignmentRow(name: "Empty", sequence: ""),
+                AlignmentRow(name: "Short", sequence: "AC")
+            ],
+            format: .fasta
+        )
+        let rendered = AlignmentRenderer.render(
+            alignment,
+            rowIndices: [2, 1, 0],
+            needsIdentityByColumn: false,
+            needsMajorityResidueByColumn: false,
+            fontSize: 13
+        )
+
+        #expect(rendered.sequenceText == "AC\n\nACGT\n")
+        #expect(rendered.textRows.ranges == [
+            NSRange(location: 0, length: 2),
+            NSRange(location: 3, length: 0),
+            NSRange(location: 4, length: 4)
+        ])
+        #expect(rendered.textRows.textLength == rendered.sequenceText?.utf16.count)
+    }
+
     @MainActor
     @Test(arguments: [false, true])
     func textViewExtendsOnlyRowsRequiredByEditingPolicy(maintainsRowLengths: Bool) {
         let textView = AlignmentViewportSequenceTextView(frame: .zero)
         textView.maintainsRowLengths = maintainsRowLengths
-        textView.replaceAlignmentText("ACGT\nA-GT\n")
+        textView.replaceAlignmentText("ACGT\nA-GT\n", textRows: AlignmentTextRows(lengths: [4, 4]))
         textView.alignmentLength = 4
 
         textView.applyAlignmentReplacement("T", to: [NSRange(location: 1, length: 0)])
@@ -837,7 +863,7 @@ struct ApuSeqTests {
     ) {
         let textView = AlignmentViewportSequenceTextView(frame: .zero)
         textView.maintainsRowLengths = maintainsRowLengths
-        textView.replaceAlignmentText("AC--\nACGT\n")
+        textView.replaceAlignmentText("AC--\nACGT\n", textRows: AlignmentTextRows(lengths: [4, 4]))
         textView.alignmentLength = 4
 
         textView.applyAlignmentReplacement(replacement, to: [NSRange(location: column, length: 0)])
@@ -861,7 +887,7 @@ struct ApuSeqTests {
         let textView = AlignmentViewportSequenceTextView(frame: .zero)
         let originalRows = AlignmentTextRows(text: original)
         textView.maintainsRowLengths = maintainsRowLengths
-        textView.replaceAlignmentText(original)
+        textView.replaceAlignmentText(original, textRows: originalRows)
         textView.alignmentLength = originalRows.ranges.map(\.length).max() ?? 0
 
         textView.applyAlignmentReplacement("", to: [NSRange(location: 1, length: 1)])
@@ -877,7 +903,7 @@ struct ApuSeqTests {
         let textView = AlignmentViewportSequenceTextView(frame: .zero)
         textView.alignmentFormat = .fasta
         let original = "ACGT\nA;GT\n"
-        textView.replaceAlignmentText(original)
+        textView.replaceAlignmentText(original, textRows: AlignmentTextRows(lengths: [4, 4]))
         textView.alignmentLength = 4
 
         textView.applyAlignmentReplacement("", to: [
@@ -897,7 +923,7 @@ struct ApuSeqTests {
     @Test func clustalEditsKeepRowsReadable() {
         let textView = AlignmentViewportSequenceTextView(frame: .zero)
         textView.alignmentFormat = .clustal
-        textView.replaceAlignmentText("ACGT\n")
+        textView.replaceAlignmentText("ACGT\n", textRows: AlignmentTextRows(lengths: [4]))
         textView.alignmentLength = 4
 
         textView.applyAlignmentReplacement("#", to: [NSRange(location: 1, length: 1)])
@@ -914,7 +940,7 @@ struct ApuSeqTests {
     @MainActor
     @Test func editingLaterVariableLengthRowUsesItsActualOffset() {
         let textView = AlignmentViewportSequenceTextView(frame: .zero)
-        textView.replaceAlignmentText("ACGT\nA\nAC--\n")
+        textView.replaceAlignmentText("ACGT\nA\nAC--\n", textRows: AlignmentTextRows(lengths: [4, 1, 4]))
         textView.alignmentLength = 4
 
         textView.applyAlignmentReplacement("G", to: [NSRange(location: 8, length: 1)])

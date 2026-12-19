@@ -37,9 +37,9 @@ final class AlignmentViewportSequenceTextView: NSTextView {
     private var referenceTextForBackground: NSString?
     private var identityColorThreshold = 0.5
 
-    func replaceAlignmentText(_ text: String) {
+    func replaceAlignmentText(_ text: String, textRows: AlignmentTextRows) {
         guard let textStorage else { return }
-        textRows = AlignmentTextRows(text: text)
+        self.textRows = textRows
         let font = font ?? NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         textStorage.beginEditing()
         textStorage.replaceCharacters(

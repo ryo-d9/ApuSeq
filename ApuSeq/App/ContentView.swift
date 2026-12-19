@@ -539,6 +539,7 @@ private struct RootView: View {
         AlignmentTextViewport(
             nameAttributedText: model.renderedAlignment.nameAttributedText,
             sequenceText: model.renderedAlignment.sequenceText,
+            textRows: model.renderedAlignment.textRows,
             namesChecksum: model.renderedAlignment.namesChecksum,
             sequenceChecksum: model.renderedAlignment.sequenceChecksum,
             alignmentLength: displayAlignment.length,

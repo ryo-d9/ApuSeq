@@ -3,6 +3,7 @@ import Foundation
 
 struct RenderedAlignment: @unchecked Sendable {
     let sequenceText: String?
+    let textRows: AlignmentTextRows
     let nameAttributedText: NSAttributedString
     let nameColumnWidth: CGFloat
     let identityByColumn: [Float]
@@ -12,6 +13,7 @@ struct RenderedAlignment: @unchecked Sendable {
 
     nonisolated static let empty = RenderedAlignment(
         sequenceText: "",
+        textRows: AlignmentTextRows(lengths: []),
         nameAttributedText: NSAttributedString(string: ""),
         nameColumnWidth: 120,
         identityByColumn: [],
@@ -60,9 +62,8 @@ enum AlignmentRenderer {
 
         let namesAttributed = NSMutableAttributedString()
         var sequenceText: String? = includesSequenceText ? String() : nil
-        if includesSequenceText {
-            sequenceText?.reserveCapacity(rows.reduce(0) { $0 + ($1.sequence as NSString).length + 1 })
-        }
+        let textRows = AlignmentTextRows(lengths: includesSequenceText ? rows.map { $0.sequence.utf16.count } : [])
+        sequenceText?.reserveCapacity(textRows.textLength)
         let identityByColumn = needsIdentityByColumn
             ? AlignmentStatistics.columnIdentity(
                 rows: rows,
@@ -95,6 +96,7 @@ enum AlignmentRenderer {
         let nameColumnWidth = AlignmentStatistics.nameColumnWidth(rows: rows, font: baseFont)
         return RenderedAlignment(
             sequenceText: sequenceText,
+            textRows: textRows,
             nameAttributedText: namesAttributed,
             nameColumnWidth: nameColumnWidth,
             identityByColumn: identityByColumn,

@@ -19,6 +19,7 @@ struct AlignmentTextViewport: NSViewRepresentable {
 
     let nameAttributedText: NSAttributedString
     let sequenceText: String?
+    let textRows: AlignmentTextRows
     let namesChecksum: UInt64
     let sequenceChecksum: UInt64
     let alignmentLength: Int
@@ -182,7 +183,7 @@ struct AlignmentTextViewport: NSViewRepresentable {
                 namesChecksum: namesChecksum,
                 sequenceChecksum: sequenceChecksum,
                 nameLength: nameAttributedText.length,
-                sequenceLength: (sequenceText as NSString).length
+                sequenceLength: textRows.textLength
             )
             if context.coordinator.lastContentVersion != contentVersion ||
                 context.coordinator.lastRenderedFingerprint != fingerprint {
@@ -200,7 +201,7 @@ struct AlignmentTextViewport: NSViewRepresentable {
                     textRows: previousTextRows
                 )
                 let columnSelectionWidth = containerView.sequenceTextView.columnSelectionWidth
-                containerView.sequenceTextView.replaceAlignmentText(sequenceText)
+                containerView.sequenceTextView.replaceAlignmentText(sequenceText, textRows: textRows)
                 containerView.sequenceTextView.alignmentLength = alignmentLength
                 context.coordinator.restoreSelection(
                     selectedRanges,
