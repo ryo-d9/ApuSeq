@@ -16,7 +16,7 @@ ApuSeq currently supports FASTA, CLUSTAL, CLUSTAL W, MUSCLE, and plain text sequ
   - Nucleotide translation with selectable genetic codes
   - Reverse complement generation for nucleotide alignments
   - Gapless overlap alignment for two nucleotide reads
-  - Bundled MAFFT 7.526 alignment (`--auto`)
+  - Bundled MAFFT 7.526 alignment with automatic strategy selection, preserving residue case and stop symbols (`*`)
   - Codon alignment for coding FASTA sequences
   - Quick Look preview extension with lightweight residue coloring
 - **View mode**
@@ -40,8 +40,8 @@ Background coloring can be changed from the footer or View > Background Color.
 
 Changes in edit mode are autosaved. Use File > Revert To to restore an earlier version.
 
-- Typing and deletion edit the selected sequence rows. Shorter rows are temporarily padded with trailing `-` characters to preserve alignment length.
-- Insert gap columns with Edit > Insert Gap Column, and remove all-gap columns with Alignment > Remove All-Gap Columns.
+- Files with rows of different lengths open with their original lengths. Editing an alignment that starts with two or more equal-length rows keeps the rows the same length. Insertions reuse untouched trailing `-` gaps before extending the alignment, and deletions remove newly all-gap trailing columns.
+- Insert gap columns with Edit > Insert Gap Column, remove all-gap columns with Alignment > Remove All-Gap Columns, and trim individual row ends with Alignment > Trim Trailing Gaps.
 - Add FASTA records with Edit > Add FASTA > From Clipboard or From Files. Use From Reverse-Complemented Files to reverse-complement nucleotide records while adding them.
 - Sort sequences by name or UPGMA (3–300 sequences).
 - Reverse Complement, Translation, and Align with MAFFT create new FASTA documents.
