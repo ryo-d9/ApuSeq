@@ -13,33 +13,28 @@
 
     <section>
       <h2>Edit mode</h2>
-      <p>Changes in Edit mode are autosaved. Use File &gt; Revert To to restore an earlier version.</p>
-      <p>Commands that change sequence names or named sequence order are available for FASTA, CLUSTAL, CLUSTAL W, and MUSCLE documents.</p>
-      <p>Very large alignments are best edited in small steps because each edit may take longer to update the document view.</p>
+      <p>Changes to existing files are saved automatically. To save manually, choose File &gt; Save, or hold down the Command key and press S (Command-S). The first time you save a new document, choose a name and location. To restore an earlier version, choose File &gt; Revert To.</p>
+      <p>You can rename or reorder named sequences in FASTA, CLUSTAL, CLUSTAL W, and MUSCLE documents.</p>
     </section>
 
     <section>
       <h2>Alignment length</h2>
-      <p>Typing and deletion edit the selected sequence rows. Files with rows of different lengths open with their original lengths. When editing an alignment that starts with two or more equal-length rows, ApuSeq keeps the rows the same length. An insertion reuses untouched trailing <code>-</code> gaps in the edited row before extending the alignment. A deletion removes trailing columns that newly contain only gaps.</p>
+      <p>Typing and deletion edit the selected positions. Files with rows of different lengths open with their original lengths. When an alignment starts with two or more rows of equal length, ApuSeq keeps them the same length. Insertions reuse existing trailing hyphen gaps (<code>-</code>) where possible. Deletions remove trailing columns that become all gaps.</p>
       <p>CLUSTAL, CLUSTAL W, and MUSCLE accept letters and <code>-</code>, <code>.</code>, <code>*</code>, and <code>?</code> in sequence rows. In FASTA, a sequence row cannot begin with <code>;</code> or <code>&gt;</code>.</p>
-      <p>Choose Edit &gt; Insert Gap Column, or press <code>⇧⌘-</code> to insert a gap column at the current cursor position across all sequences.</p>
     </section>
 
     <section>
-      <h2>Remove all-gap columns</h2>
-      <p>Alignment &gt; Remove All-Gap Columns removes columns where every sequence contains a gap. Both <code>-</code> and <code>.</code> are treated as gaps. The command is undoable and is disabled when it would leave the alignment empty.</p>
-    </section>
-
-    <section>
-      <h2>Trim trailing gaps</h2>
-      <p>Alignment &gt; Trim Trailing Gaps removes trailing <code>-</code> and <code>.</code> characters from each sequence in Edit mode. The resulting rows can have different lengths.</p>
+      <h2>Gap columns</h2>
+      <p>To insert a gap column at the insertion point, choose Edit &gt; Insert Gap Column or press Shift-Command-Hyphen.</p>
+      <p>To remove columns where every sequence contains a gap, choose Alignment &gt; Remove All-Gap Columns. ApuSeq treats both <code>-</code> and <code>.</code> as gaps.</p>
+      <p>To remove trailing <code>-</code> and <code>.</code> characters from each sequence in Edit mode, choose Alignment &gt; Trim Trailing Gaps. The resulting rows can have different lengths.</p>
     </section>
 
     <section>
       <h2>Adding and renaming sequences</h2>
       <p>In Edit mode, choose Edit &gt; Add Sequence or Control-click the sequence name area and choose Add Sequence. ApuSeq adds a row you can edit directly. The new row contains one gap, or matches the alignment width when the existing rows are kept the same length.</p>
-      <p>Choose Edit &gt; Add FASTA &gt; From Clipboard, or press <code>⇧⌘V</code>, to append FASTA records from the clipboard. Multi-line FASTA sequences are supported.</p>
-      <p>Choose Edit &gt; Add FASTA &gt; From Files to append records from one or more FASTA files. To reverse-complement each nucleotide record before adding it, choose From Reverse-Complemented Files instead. All records are added as one undoable operation, and their sequence type must match the current document.</p>
+      <p>Choose Edit &gt; Add FASTA &gt; From Clipboard, or press Shift-Command-V, to append FASTA records from the clipboard. Multi-line FASTA sequences are supported.</p>
+      <p>Choose Edit &gt; Add FASTA &gt; From Files to append records from one or more FASTA files. To reverse-complement each nucleotide record before adding it, choose From Reverse-Complemented Files instead. The imported records must have the same sequence type as the current document.</p>
       <p>In a new empty document, Add Sequence or any Add FASTA command starts a FASTA alignment.</p>
       <p>To rename a sequence, select it and choose Alignment &gt; Current Sequence &gt; Rename Current Sequence, or Control-click its name and choose Rename Sequence.</p>
     </section>
@@ -51,14 +46,14 @@
 
     <section>
       <h2>Finding sequence names</h2>
-      <p>Choose Edit &gt; Find Sequence Name, or press <code>⇧⌘F</code>, to show the search field above the sequence name column.</p>
-      <p>The search field updates matching sequence names as you type. Press <code>↩</code> to move to the next match, <code>⇧↩</code> to move to the previous match, or <code>⎋</code> to close the field and clear the highlighted sequence name.</p>
+      <p>Choose Edit &gt; Find Sequence Name, or press Shift-Command-F, to show the search field above the sequence name column.</p>
+      <p>The search field updates matching sequence names as you type. Press Return to move to the next match or Shift-Return to move to the previous match. Press the Esc (Escape) key to close the field and clear the highlight.</p>
     </section>
 
     <section>
       <h2>Sort sequences</h2>
-      <p>Alignment &gt; Sort Sequences reorders the document contents by sequence name or UPGMA in Edit mode. UPGMA sorting is available for alignments with 3 to 300 sequences.</p>
-      <p>Use View &gt; Display Order to change only the displayed order without modifying the document.</p>
+      <p>In Edit mode, choose Alignment &gt; Sort Sequences &gt; By Name to sort by sequence name, or choose Alignment &gt; Sort Sequences &gt; By UPGMA to group similar sequences. UPGMA sorting is available for alignments with 3 to 300 sequences.</p>
+      <p>To change the display order in View mode, choose View &gt; Display Order, then choose an order.</p>
     </section>
 
     <section>
@@ -70,7 +65,7 @@
     <section>
       <h2>Translation</h2>
       <p>Alignment &gt; Translation creates a new unsaved FASTA document translated from nucleotide sequences in reading frame 1, 2, or 3.</p>
-      <p>Stop codons are shown as <code>*</code>. Select the genetic code in Settings &gt; General &gt; Translation.</p>
+      <p>Stop codons are shown as <code>*</code>. To change the genetic code, choose ApuSeq &gt; Settings, click General, then choose a genetic code in the Translation section.</p>
     </section>
 
     <section>
@@ -83,7 +78,7 @@
       <h2>MAFFT alignment</h2>
       <p>Alignment &gt; Align with MAFFT &gt; Entire Alignment creates a new unsaved FASTA document aligned using automatic strategy selection in the bundled MAFFT executable. MAFFT alignment preserves residue case and stop symbols (<code>*</code>).</p>
       <p>While MAFFT is running, ApuSeq shows a progress sheet with a Cancel button.</p>
-      <p>In Edit mode, select one or more columns and choose Alignment &gt; Align with MAFFT &gt; Selected Columns to realign only those columns across all sequences. ApuSeq removes gaps from the selected region before sending it to MAFFT, then restores the aligned region between the unchanged prefix and suffix columns. The command is undoable and leaves the document unchanged if alignment fails.</p>
+      <p>In Edit mode, select one or more columns and choose Alignment &gt; Align with MAFFT &gt; Selected Columns to realign only those columns across all sequences. ApuSeq removes gaps from the selected region before sending it to MAFFT, then restores the aligned region between the unchanged prefix and suffix columns. The command leaves the document unchanged if alignment fails.</p>
       <p>For coding nucleotide FASTA files, choose Alignment &gt; Align with MAFFT &gt; Codon Alignment, then select reading frame 1, 2, or 3. ApuSeq translates each sequence, aligns the amino acid sequences with MAFFT, and maps the result back to nucleotide codons. The command creates a new unsaved FASTA document and requires at least two nucleotide sequences with complete codons in the selected reading frame.</p>
     </section>
 

@@ -13,74 +13,74 @@
 
     <section>
       <h2>View mode</h2>
-      <p>View mode is optimized for fast navigation and does not modify the file.</p>
-      <p>Very large alignments may scroll more slowly with per-residue coloring. Switch Background Color to None when you need the fastest navigation.</p>
-    </section>
-
-    <section>
-      <h2>Panels</h2>
-      <p>Reference, Consensus, and Identity panels can be shown from the View menu. Consensus can also be toggled with <code>⌃⌘C</code>, and Identity with <code>⌃⌘I</code>.</p>
-      <dl>
-        <dt>Reference</dt>
-        <dd>Shows the reference sequence. The reference can be selected by right-clicking the name of the sequence, and is kept in the main alignment display.</dd>
-        <dt>Consensus</dt>
-        <dd>Shows the majority residue at each site. In nucleotide alignments a tie between known bases produces N.</dd>
-        <dt>Identity</dt>
-        <dd>Shows identity as a 9-level bar for each column.</dd>
-      </dl>
+      <p>In View mode, you can inspect an alignment, change its background coloring and display order, and show the Reference, Consensus, and Identity panels.</p>
+      <p>ApuSeq supports nucleotide and amino acid alignments in FASTA, CLUSTAL, CLUSTAL W, MUSCLE, and plain-text formats. The sequence type is automatically detected from the file contents.</p>
     </section>
 
     <section>
       <h2>Coloring</h2>
-      <p>Use the footer controls or the View menu to change background coloring and display order.</p>
-      <p>View &gt; Background Color offers None, Residue, Minority, Ref Mismatch, and Identity modes.</p>
+      <p>To change background coloring, choose View &gt; Background Color, then choose None, Residue, Minority, Ref Mismatch, or Identity. You can also use the pop-up menu in the footer. Ref Mismatch is available when you set a reference sequence.</p>
       <dl>
         <dt>Residue</dt>
         <dd>Colors all residues by type.</dd>
         <dt>Minority</dt>
-        <dd>Colors residues by type that differ from the majority residue.</dd>
+        <dd>Colors residues that differ from the majority at each position.</dd>
         <dt>Ref Mismatch</dt>
         <dd>Colors residues that differ from the selected reference sequence.</dd>
         <dt>Identity</dt>
-        <dd>Colors columns at three levels: a stronger color for 100% identity, a lighter color at or above the threshold, and no background below the threshold. The threshold can be adjusted in Settings &gt; General &gt; Identity Threshold.</dd>
+        <dd>Colors columns at three levels: a stronger color for 100% identity, a lighter color at or above the threshold, and no background below the threshold. To change the threshold, choose ApuSeq &gt; Settings, click General, then adjust Identity Threshold.</dd>
       </dl>
+      <p>If scrolling is slow in a large alignment, choose View &gt; Background Color &gt; None.</p>
     </section>
+
     <section>
       <h2>Display order</h2>
-      <p>View &gt; Display Order offers Original, Name, and UPGMA.</p>
+      <p>In View mode, choose View &gt; Display Order, then choose Original, Name, or UPGMA. You can also use the pop-up menu in the footer.</p>
       <dl>
         <dt>Original</dt>
         <dd>Follows the sequence order in the original file.</dd>
         <dt>Name</dt>
         <dd>Sorts by sequence name.</dd>
         <dt>UPGMA</dt>
-        <dd>View-only clustering order for alignments with 3 to 300 sequences.</dd>
+        <dd>Groups similar sequences in alignments with 3 to 300 sequences.</dd>
       </dl>
     </section>
 
     <section>
       <h2>Status bar</h2>
-      <p>The status bar summarizes the visible document, for example <code>Sequences: 12 (1) Sites: 1240 (42) Positions: 120-161</code>. The number in the parentheses indicates the number of selected sequences or sites.</p>
+      <p>The status bar shows the sequence and site totals. When you make a selection, numbers in parentheses show how many sequences and sites are selected. Positions shows the first and last selected columns and the width of that span in parentheses. For example, Sequences: 12 (1), Sites: 1240 (42), Positions: 120–161 (42).</p>
+    </section>
+
+    <section>
+      <h2>Panels</h2>
+      <p>To show a panel, choose View &gt; Show Reference Panel, View &gt; Show Consensus Panel, or View &gt; Show Identity Panel. To show or hide these panels with the keyboard, hold down Control and Command, then press R, C, or I, respectively.</p>
+      <dl>
+        <dt>Reference</dt>
+        <dd>Shows the reference sequence. To set a reference, Control-click a sequence name, then choose Set as Reference. To use the current sequence, choose Alignment &gt; Current Sequence &gt; Set Current Sequence as Reference or press Option-Command-R. To clear the reference, choose Alignment &gt; Current Sequence &gt; Clear Reference or press Option-Shift-Command-R. You can also choose Clear Reference from the sequence name shortcut menu.</dd>
+        <dt>Consensus</dt>
+        <dd>Shows the majority residue at each position. In nucleotide alignments a tie between known bases produces N.</dd>
+        <dt>Identity</dt>
+        <dd>Shows identity as a 9-level bar for each position.</dd>
+      </dl>
     </section>
 
     <section>
       <h2>Inspector</h2>
-      <p>Click the information button in the toolbar, choose View &gt; Show Inspector, or press <code>⇧⌘I</code> to show document, selection, and view information, including file format, sequence type, selected positions, reference sequence, display order, and background color.</p>
-    </section>
-
-    <section id="printing">
-      <h2>Printing</h2>
-      <p>Choose File &gt; Print to print the current alignment or save it as a PDF. Choose File &gt; Page Setup to change the paper size or orientation before printing.</p>
-      <p>Printed alignments use residue background coloring and wrap columns to fit the selected paper. Wider paper or landscape orientation can print more columns per block.</p>
-      <p>In the ApuSeq section of the print dialog, adjust Print Font Size to change how many columns and rows fit on each page.</p>
-      <p>Reference, Consensus, and Identity rows are printed only when their panels are visible in the viewer.</p>
+      <p>Click the information button in the toolbar, choose View &gt; Show Inspector, or press Shift-Command-I to show document, selection, and view information, including file format, sequence type, selected positions, reference sequence, display order, and background color.</p>
     </section>
 
     <section>
       <h2>Copying sequences</h2>
-      <p>Control-click or right-click a sequence name and choose Copy Sequence to copy only the sequence text, or Copy as FASTA to copy the sequence name and sequence in FASTA format.</p>
-      <p>After selecting sequence text, choose Edit &gt; Copy Selection as FASTA or press <code>⌥⌘C</code>.</p>
-      <p>Consensus sequences can be copied using Edit &gt; Copy Consensus.</p>
+      <p>Control-click a sequence name, then choose Copy Sequence to copy the sequence text, or Copy as FASTA to include the name in FASTA format. You can also choose Alignment &gt; Current Sequence &gt; Copy Current Sequence or Alignment &gt; Current Sequence &gt; Copy Current Sequence as FASTA.</p>
+      <p>To copy selected sequence text in FASTA format, choose Edit &gt; Copy Selection as FASTA or press Option-Command-C.</p>
+      <p>To copy the consensus sequence, choose Edit &gt; Copy Consensus.</p>
+    </section>
+
+    <section id="printing">
+      <h2>Printing</h2>
+      <p>Choose File &gt; Print to print the current alignment or save it as a PDF. Printed alignments use residue background coloring and wrap columns to fit the selected paper.</p>
+      <p>In the ApuSeq section of the print dialog, adjust Print Font Size to change how many columns and rows fit on each page.</p>
+      <p>Reference, Consensus, and Identity rows are printed only when their panels are visible in the viewer.</p>
     </section>
 
     <section>
