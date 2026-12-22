@@ -77,6 +77,10 @@ The Quick Look extension provides a compact HTML preview for supported alignment
 
 For Quick Look development, use the `ApuSeqQuickLookExtension` target and install the built app so macOS can discover the extension.
 
+## Citation
+
+Zenodo DOI (all versions): [10.5281/zenodo.25509843](https://doi.org/10.5281/zenodo.25509843)
+
 ## License
 
 ApuSeq is released under the MIT License. See `LICENSE` for details.
