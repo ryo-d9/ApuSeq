@@ -1,6 +1,30 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
+
+### Added
+- Added FASTA import from files, with optional reverse complementation.
+- Added a command to align two nucleotide reads by overlap.
+
+### Changed
+- Improved editing performance and sped up copying selections as FASTA.
+- Improved Dark Mode contrast and refined identity coloring.
+- Updated English and Japanese Help.
+
+### Fixed
+- Fixed unwanted trailing gaps when opening or editing alignments.
+- Fixed loss of letter case and stop symbols in MAFFT results.
+- Fixed an issue that allowed edits the current file format could not save.
+
+## 1.2.2 - 2026-09-20
+
+### Added
+- Added support for macOS 27 Golden Gate.
+
+### Changed
+- Refined the inspector for clearer organization.
+
+## 1.2.1 - 2026-08-26
 
 ### Added
 - Integrated open source license notices into the About ApuSeq window.
