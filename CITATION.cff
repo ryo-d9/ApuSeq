@@ -2,6 +2,7 @@ cff-version: 1.2.0
 message: "If you use ApuSeq in your research, please cite it using the metadata below."
 title: "ApuSeq"
 type: software
+abstract: "ApuSeq is a lightweight macOS application for viewing and editing nucleotide and amino acid sequence alignments."
 authors:
   - family-names: "Suda"
     given-names: "Ryo A"
